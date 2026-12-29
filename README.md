@@ -22,6 +22,9 @@ Fujifilm's wireless remote app runs on phones and tablets. This is a native remo
 > [!IMPORTANT]
 > **This app has only been tested on the Fujifilm X100VI** (firmware 1.31). Other Fujifilm cameras may use a similar connection, but none has been tried. This is an early version and an unofficial project, not made or endorsed by Fujifilm.
 
+> [!WARNING]
+> **Use at your own risk.** This app controls your camera through a connection Fujifilm doesn't document. It comes with no warranty, and the authors aren't liable for any damage, lost photos or other problems. Back up photos you care about before using it.
+
 ## Features
 
 - **Live view** in a large window, with an optional grid and histogram.
@@ -173,4 +176,6 @@ Fujifilm doesn't document this connection. These open-source projects worked it 
 
 ## License
 
-[MIT](LICENSE). Fujifilm and X100VI are trademarks of FUJIFILM Corporation. Claude is a trademark of Anthropic.
+Released under the [MIT License](LICENSE): you're free to use, change and share it, as long as you keep the copyright and license notice. It's provided "as is", without warranty of any kind, so you use it at your own risk.
+
+Fujifilm and X100VI are trademarks of FUJIFILM Corporation. Claude is a trademark of Anthropic.
