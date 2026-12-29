@@ -198,7 +198,9 @@ final class Model: ObservableObject {
             }
         }
         try still(mine)
-        cameraName = s.cameraName; password = ""; phase = .live
+        cameraName = s.cameraName
+        if !isSimulated { UserDefaults.standard.set(cameraName, forKey: "cameraName") }
+        password = ""; phase = .live
     }
 
     private func showFrame(_ image: CGImage, _ jpeg: Data, _ light: [Double]?) {
