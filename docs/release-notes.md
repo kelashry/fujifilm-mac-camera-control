@@ -2,6 +2,10 @@
 
 **Use at your own risk.** This is an unofficial app that comes with no warranty. Back up photos you care about first. Released under the [MIT License](https://github.com/kelashry/fujifilm-mac-camera-control/blob/main/LICENSE).
 
+### New in this version
+
+- **Presets:** save your current settings under a name and switch with one click, or ask Claude to use one by name. Presets stay on your Mac. Not yet tried on a real camera.
+
 ### Install
 
 1. Download `Camera-Control.zip` below, open it, and move **Camera Control** to your Applications folder.

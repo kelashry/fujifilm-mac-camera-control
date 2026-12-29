@@ -40,6 +40,13 @@ final class Model: ObservableObject {
     private var takenNow = 0  // since the photos were last opened
     private var voiceWaits = false
 
+    // Presets
+    @Published private(set) var presets: [Preset] = [] {
+        didSet { if keepsPresets { UserDefaults.standard.set(try? JSONEncoder().encode(presets), forKey: "presets") } }
+    }
+    @Published private(set) var applying: UUID?
+    private let keepsPresets: Bool
+
     // Focus
     @Published var focusWay: FocusWay = .auto { didSet { if focusWay != oldValue { focusWayChanged() } } }
     @Published var spot: CGPoint?
@@ -84,7 +91,12 @@ final class Model: ObservableObject {
     }
     var rememberedName: String { UserDefaults.standard.string(forKey: "cameraName") ?? "your camera" }
 
-    init() {
+    /// `keepsPresets` is off when the app draws its own screens, so that nobody's own presets appear in them.
+    init(keepsPresets: Bool = true) {
+        self.keepsPresets = keepsPresets
+        if keepsPresets, let d = UserDefaults.standard.data(forKey: "presets") {
+            presets = (try? JSONDecoder().decode([Preset].self, from: d)) ?? []
+        }
         bluetooth.onFound = { [weak self] in self?.cameras = $0 }
         bluetooth.onDropped = { [weak self] in
             guard let self, self.phase == .bluetooth else { return }  // normal once Wi-Fi has taken over
@@ -421,13 +433,7 @@ final class Model: ObservableObject {
 
     // MARK: Settings
 
-    /// In aperture priority the camera picks the shutter speed, and so on. It accepts a step then, but nothing moves.
-    func isSetByCamera(_ p: Prop) -> Bool {
-        switch (p, values[Prop.mode.rawValue]) {
-        case (.shutter, 3), (.shutter, 6), (.aperture, 4), (.aperture, 6): return true
-        default: return false
-        }
-    }
+    func isSetByCamera(_ p: Prop) -> Bool { DialScale.isSetByCamera(p, mode: values[Prop.mode.rawValue]) }
 
     private func run(_ work: @escaping (RemoteSession) throws -> Void) {
         guard session != nil else { return }
@@ -469,6 +475,48 @@ final class Model: ObservableObject {
         }
     }
     func set(_ p: Prop, _ v: UInt32) { run { try $0.set(p, to: v) } }
+
+    // MARK: Presets
+
+    func preset(named name: String) -> Preset? { presets.first { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame } }
+
+    /// Saves the present settings. A preset with the same name is replaced and keeps its place.
+    func savePreset(named name: String) {
+        if let old = preset(named: name) {
+            replace(old, with: Preset(id: old.id, name: name, from: values))
+        } else {
+            presets.append(Preset(name: name, from: values))
+        }
+    }
+    func update(_ p: Preset) { replace(p, with: Preset(id: p.id, name: p.name, from: values)) }
+    func rename(_ p: Preset, to name: String) { var new = p; new.name = name; replace(p, with: new) }
+    func delete(_ p: Preset) { presets.removeAll { $0.id == p.id } }
+    private func replace(_ p: Preset, with new: Preset) {
+        if let i = presets.firstIndex(where: { $0.id == p.id }) { presets[i] = new }
+    }
+
+    func use(_ p: Preset) {
+        guard phase == .live, !busy, turning.isEmpty else { return }
+        let mine = attempt
+        Task {
+            do {
+                if let missed = try await apply(p), attempt == mine {
+                    show(Refusal(missed))
+                }
+            } catch { if attempt == mine, phase == .live { show(error) } }
+        }
+    }
+
+    /// Returns a sentence about anything that didn't take, or nil if everything did.
+    func apply(_ p: Preset) async throws -> String? {
+        guard !busy else { throw CameraError.rejected(0x2019) }
+        busy = true; applying = p.id; problem = nil
+        defer { busy = false; applying = nil }
+        let missed = try await onSession { try $0.apply(p) }
+        guard !missed.isEmpty else { return nil }
+        return "\(p.name) is set, except \(ListFormatter.localizedString(byJoining: missed.map(\.title))). "
+            + "Check whether a dial on the camera decides that."
+    }
 
     // MARK: Claude
 

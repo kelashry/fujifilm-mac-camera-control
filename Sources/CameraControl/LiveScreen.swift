@@ -27,7 +27,7 @@ struct LiveScreen: View {
                 Picked(model: model, title: "Flash", prop: .flash)
                 Picked(model: model, title: "Self-timer", prop: .selfTimer)
             }
-            Spacer(minLength: 0)
+            PresetList(model: model)
             if let last = model.photos.last {
                 Button {
                     model.reviewing = model.reviewing == nil ? model.photos.count - 1 : nil

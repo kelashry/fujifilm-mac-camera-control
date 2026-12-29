@@ -29,6 +29,14 @@ public struct DialScale: Equatable {
         }
     }
 
+    /// In aperture priority the camera picks the shutter speed, and so on. It accepts a step then, but nothing moves.
+    public static func isSetByCamera(_ p: Prop, mode: UInt32?) -> Bool {
+        switch (p, mode) {
+        case (.shutter, 3), (.shutter, 6), (.aperture, 4), (.aperture, 6): return true
+        default: return false
+        }
+    }
+
     // Slow to fast, in thirds of a stop.
     private static let long: [Double] = [30, 25, 20, 15, 13, 10, 8, 6.5, 5, 4, 3, 2.5, 2, 1.6, 1.3, 1]
     private static let parts: [Double] = [1.3, 1.6] + Show.nominal.reversed()

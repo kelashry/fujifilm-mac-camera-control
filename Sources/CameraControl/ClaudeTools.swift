@@ -3,7 +3,12 @@ import CameraCore
 
 /// What Claude can do through the app. Every request goes through the same functions as the buttons.
 extension Model {
-    struct Refusal: LocalizedError { let errorDescription: String?; init(_ s: String) { errorDescription = s } }
+    struct Refusal: LocalizedError {
+        let errorDescription: String?
+        /// What the log says instead, when the message holds something private.
+        let forLog: String?
+        init(_ s: String, forLog: String? = nil) { errorDescription = s; self.forLog = forLog }
+    }
 
     static let claudeSettings: [(name: String, prop: Prop)] = [
         ("film_simulation", .filmSimulation), ("white_balance", .whiteBalance), ("iso", .iso), ("flash", .flash),
@@ -23,8 +28,8 @@ extension Model {
                 return .init("What the camera sees now.", images: [Self.small(jpeg)])
             case "change_settings":
                 claudeTask = "Changing settings"; defer { claudeTask = nil }
-                try await change(a)
-                return .init("Done.\n" + statusForClaude)
+                let missed = try await change(a)
+                return .init((missed ?? "Done.") + "\n" + statusForClaude)
             case "take_photo":
                 claudeTask = "Taking a photo"; defer { claudeTask = nil }
                 return try await onePhoto(a)
@@ -34,7 +39,7 @@ extension Model {
             default: throw Refusal("There is no such tool.")
             }
         } catch {
-            note("Claude was told: \(error.localizedDescription)")
+            note("Claude was told: \((error as? Refusal)?.forLog ?? error.localizedDescription)")
             return .init(error.localizedDescription, failed: true)
         }
     }
@@ -52,6 +57,9 @@ extension Model {
                 lines.append(
                     "\(name): \(text(prop)). Accepts: \(info.choices.map { Show.value(prop, $0) }.joined(separator: ", "))")
             }
+            if !presets.isEmpty {
+                lines.append("Presets: " + presets.map { "\($0.name) (\($0.summary))" }.joined(separator: "; "))
+            }
             return lines.joined(separator: "\n")
         case .photos:
             return "The user is copying photos from \(cameraName). Shooting has to wait until they go back to live view."
@@ -62,14 +70,27 @@ extension Model {
             return remembered == nil
                 ? "No camera is paired yet. The user needs to pair one in the app first."
                 : "Not connected. \(rememberedName) is paired: take_photo will connect over Bluetooth, and photo_session will open live view. The camera must be switched on."
+                    + (presets.isEmpty ? "" : " Presets: \(presets.map(\.name).joined(separator: ", ")).")
         default: return "The app is connecting to the camera."
         }
     }
 
-    private func change(_ a: [String: Any]) async throws {
+    /// Applies a preset first, then anything asked for on top of it. Returns what the preset couldn't set.
+    private func change(_ a: [String: Any]) async throws -> String? {
         let wanted = Self.claudeSettings.filter { a[$0.name] != nil }
         guard phase == .live else {
             throw Refusal("Settings can only change while live view is open. Use photo_session instead.")
+        }
+        var missed: String?
+        if let name = a["preset"] as? String {
+            guard let p = preset(named: name) else {
+                throw Refusal(
+                    presets.isEmpty
+                        ? "There are no presets yet. The user can save one in the app's live view."
+                        : "There's no preset called \(name). There are: \(presets.map(\.name).joined(separator: ", ")).",
+                    forLog: "There's no such preset.")
+            }
+            missed = try await apply(p)
         }
         for (name, prop) in wanted {
             let said = "\(a[name]!)"
@@ -84,6 +105,7 @@ extension Model {
         if let stops = a["exposure"] as? Double {
             try await onSession { try $0.setExposure(thirds: Int((max(-3, min(3, stops)) * 3).rounded())) }
         }
+        return missed
     }
 
     private func applyFocus(_ a: [String: Any]) throws {
@@ -138,7 +160,8 @@ extension Model {
             claudeTask = "Taking photo \(i + 1) of \(shots.count)"
             do {
                 if let s = shot["wait_seconds"] as? Double { try await Task.sleep(for: .seconds(max(0, min(60, s)))) }
-                try await change(shot); try applyFocus(shot)
+                if let missed = try await change(shot) { lines.append("Photo \(i + 1): \(missed)") }
+                try applyFocus(shot)
                 if focusWay == .face { try await waitForFace() }
                 if let jpeg = try await take() {
                     pictures.append(Self.small(jpeg)); lines.append("Photo \(i + 1): taken, preview \(pictures.count) below.")

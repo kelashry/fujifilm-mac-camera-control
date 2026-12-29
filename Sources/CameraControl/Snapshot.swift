@@ -9,7 +9,7 @@ enum Snapshot {
     nonisolated static let normal = CGSize(width: 1160, height: 740), smallest = CGSize(width: 900, height: 580)
 
     static func run(into folder: URL, scene: String?) async {
-        let model = Model(), view = NSHostingView(rootView: RootView(model: model))
+        let model = Model(keepsPresets: false), view = NSHostingView(rootView: RootView(model: model))
         let window = NSWindow(
             contentRect: .init(origin: .zero, size: normal), styleMask: [.titled, .fullSizeContentView], backing: .buffered,
             defer: false)
@@ -47,7 +47,16 @@ enum Snapshot {
         model.set(.filmSimulation, 11); model.turn(.shutter, by: 3); model.turn(.exposureBias, by: 1); model.turn(.iso, by: 1)
         try? await Task.sleep(for: .seconds(1))
         _ = try? await model.take()
+        await save("no-presets")
+        model.savePreset(named: "Evening")
+        model.set(.filmSimulation, 12); try? await Task.sleep(for: .seconds(1));
+        model.savePreset(named: "Street, black and white")
+        model.set(.filmSimulation, 11); try? await Task.sleep(for: .seconds(1))
         await save("spot"); await save("spot-small", smallest)
+        let presetSheet = NSHostingView(rootView: PresetSheet(model: model, job: .new));
+        presetSheet.frame.size = presetSheet.fittingSize
+        side.setContentSize(presetSheet.fittingSize); side.contentView = presetSheet
+        try? await Task.sleep(for: .milliseconds(300)); draw(presetSheet, "save-preset")
         model.enlarged = true; await save("enlarged"); model.enlarged = false
         model.focusWay = .face; try? await Task.sleep(for: .seconds(1))
         _ = try? await model.take()

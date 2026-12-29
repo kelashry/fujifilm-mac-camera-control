@@ -32,6 +32,7 @@ Fujifilm's wireless remote app runs on phones and tablets. This is a native remo
 - **Face focus:** your Mac finds and follows a face, and the photo is taken only once it's in focus. Click another face to switch.
 - **Metal dials** for shutter, aperture, exposure compensation and ISO. Drag them, slide two fingers over them, or click either side.
 - **Other settings:** film simulation, white balance, flash and self-timer.
+- **Presets:** save your current settings under a name, then come back to them with one click.
 - **Enlarged view:** the picture fills the window, with only a see-through shutter button on it.
 - **Downloads:** copy photos from the camera to a folder you choose.
 - **Voice:** say "take picture". It's off until you turn it on.
@@ -73,6 +74,14 @@ Live view and Photos use the camera's own Wi-Fi, which is why the internet pause
 
 The camera must be set to autofocus. If its own face detection is on, it may prefer a face over your square.
 
+## Presets
+
+Set the camera the way you like, then click **+** next to Presets and give it a name. Click a preset to switch to it. A tick shows which one matches the camera now. The **⋯** menu updates, renames or deletes one.
+
+A preset holds film simulation, white balance, flash, self-timer, ISO, shutter, aperture and exposure compensation. Anything the camera is choosing by itself is left out. If a dial on the camera decides a setting, the app tells you which one it couldn't change.
+
+Presets are separate from the camera's own C1–C7. The app can't switch those, or change grain, colour, highlights, shadows and similar settings, because the camera doesn't offer them over this connection.
+
 ## Enlarged view
 
 Click the arrows in the corner of the picture, or press **F**. Move the pointer to see the way back, or press **Esc**. For full screen, use the window's green button as well.
@@ -104,7 +113,7 @@ Raw files may not appear: at least one other Fujifilm model doesn't share them o
 
 1. In the app, click **Claude off** at the top, then **Add to Claude**.
 2. The Claude desktop app opens. Choose **Install** there.
-3. Ask for something like *"Take three photos in Classic Neg., each a little brighter."*
+3. Ask for something like *"Take three photos in Classic Neg., each a little brighter."* You can also name one of your presets.
 
 For Claude Code, use **Copy Claude Code command** in the same window.
 
@@ -128,6 +137,7 @@ On a real X100VI, firmware 1.31, in December 2026:
 | Voice command | ✅ | – |
 | Changing aperture, exposure compensation, ISO and flash | ✅ | ✅ |
 | Changing the other settings | Not yet | ✅ |
+| Presets | Not yet | ✅ |
 | Listing and downloading JPEG photos | ✅ | ✅ |
 | Changing mode while connected | Not yet | ✅ |
 | Bluetooth shutter | Not yet | – |
@@ -156,7 +166,8 @@ If you try another camera, please [open an issue](https://github.com/kelashry/fu
 - **It can't delete photos, format a card or change firmware.** Those commands don't exist in the app, and a second check refuses anything outside a [short list](Sources/CameraCore/Orders.swift).
 - **Faces and speech are handled on your Mac.** The microphone is closed whenever Voice is off.
 - **There are no accounts, analytics or servers.** Pictures leave your Mac only if you turn on Claude and it asks for one.
-- **Logs stay on your Mac** and never contain the camera's Wi-Fi name or password.
+- **Presets stay on your Mac.** They aren't part of the app or its downloads. Claude can see them only while you have it turned on.
+- **Logs stay on your Mac** and never contain the camera's Wi-Fi name or password, or the names of your presets.
 
 ## Build it yourself
 

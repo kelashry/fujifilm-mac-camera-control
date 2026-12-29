@@ -327,6 +327,44 @@ final class SessionTests: XCTestCase {
         }
     }
 
+    func testPresetComesBackAfterChanges() throws {
+        let (_, s) = try connected()
+        Thread.sleep(forTimeInterval: 0.6)
+        try s.queue.sync {
+            let saved = Preset(name: "A", from: s.values)
+            XCTAssertEqual(saved.values.count, 8); XCTAssertTrue(saved.matches(s.values))
+            try s.set(.filmSimulation, to: 12); try s.set(.iso, to: 3200); try s.set(.flash, to: 0x8009)
+            for _ in 0..<4 { try s.step(.shutter, up: true); try s.step(.aperture, up: false) }
+            try s.setExposure(thirds: -5)
+            XCTAssertFalse(saved.matches(s.values))
+            XCTAssertEqual(try s.apply(saved), [])
+            XCTAssertTrue(saved.matches(s.values))
+            XCTAssertEqual(try s.apply(saved), [])  // already there
+        }
+    }
+
+    func testPresetSaysWhatItCouldNotSet() throws {
+        let (cam, s) = try connected()
+        Thread.sleep(forTimeInterval: 0.6)
+        try s.queue.sync {
+            let saved = Preset(name: "A", from: s.values)
+            try s.step(.aperture, up: true); try s.set(.filmSimulation, to: 12)
+            cam.locked = [Prop.aperture.rawValue]
+            XCTAssertEqual(try s.apply(saved), [.aperture])
+            XCTAssertTrue(saved.matches(.filmSimulation, s.values))
+        }
+    }
+
+    func testPresetLeavesOutWhatTheCameraDecides() throws {
+        var now: [UInt16: UInt32] = [0x500e: 3, 0xd240: 0x8000_ea60, 0x5007: 280, 0xd02a: 400]
+        XCTAssertNil(Preset(name: "", from: now).values[0xd240]); XCTAssertEqual(Preset(name: "", from: now).values[0x5007], 280)
+        now[0x500e] = 1; now[0xd240] = 0xffff_ffff
+        XCTAssertNil(Preset(name: "", from: now).values[0xd240])
+        let p = Preset(name: "Été", from: now)
+        XCTAssertEqual(try JSONDecoder().decode([Preset].self, from: JSONEncoder().encode([p])), [p])
+        XCTAssertFalse(Preset(name: "", from: [:]).matches(now))
+    }
+
     func testManualFocusIsExplained() throws {
         let (cam, s) = try connected()
         cam.setManualFocus(); Thread.sleep(forTimeInterval: 0.6)

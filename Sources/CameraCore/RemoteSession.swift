@@ -376,21 +376,41 @@ public final class RemoteSession: @unchecked Sendable {
         }
     }
 
-    /// Steps exposure compensation to a value in thirds of a stop, checking each step really moved it.
+    /// Sets exposure compensation to a value in thirds of a stop.
     public func setExposure(thirds goal: Int) throws {
-        try guarded {
-            func now() -> Int { Show.exposureThirds(values[Prop.exposureBias.rawValue] ?? 0) }
-            var flipped = false
-            for _ in 0..<20 where now() != goal {
-                let before = now()
-                try send(.stepExposure(up: (goal > before) != flipped))
-                let end = Date().addingTimeInterval(1)
-                repeat { try readEvents() } while now() == before && Date() < end
-                if now() == before { break }
-                if abs(goal - now()) > abs(goal - before) { if flipped { break }; flipped = true }
-            }
-            guard now() == goal else { throw CameraError.rejected(0x201c) }
+        try turn(.exposureBias, to: goal + 9)
+        guard Show.exposureThirds(values[Prop.exposureBias.rawValue] ?? 0) == goal else { throw CameraError.noChange }
+    }
+
+    /// Steps a dial to a place on its scale, checking that each step really moved it, and closer.
+    private func turn(_ prop: Prop, to goal: Int) throws {
+        func distance() -> Int? { DialScale(prop, value: values[prop.rawValue]).index.map { goal - $0 } }
+        var flipped = false
+        for _ in 0..<60 {
+            guard let before = distance(), before != 0 else { return }
+            try step(prop, up: (before > 0) != flipped)
+            guard let after = distance(), abs(after) != abs(before) else { return }
+            if abs(after) > abs(before) { if flipped { return }; flipped = true }
         }
+    }
+
+    /// Applies a preset and returns the settings that didn't take, for example because a dial on the camera decides them.
+    public func apply(_ preset: Preset) throws -> [Prop] {
+        for p in Preset.settings {
+            guard let wanted = preset.values[p.rawValue], !preset.matches(p, values),
+                !DialScale.isSetByCamera(p, mode: values[Prop.mode.rawValue])
+            else { continue }
+            do {
+                if Preset.dials.contains(p) {
+                    if let goal = DialScale(p, value: wanted).index { try turn(p, to: goal) }
+                } else {
+                    try set(p, to: wanted)
+                }
+            } catch CameraError.rejected, CameraError.notAllowed, CameraError.noChange {
+                note("A preset couldn't set \(p)")
+            }
+        }
+        return Preset.settings.filter { !preset.matches($0, values) }
     }
 
     public func set(_ prop: Prop, to value: UInt32) throws {

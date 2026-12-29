@@ -7,6 +7,11 @@ import Foundation
 let look: [String: Any] = ["readOnlyHint": true, "openWorldHint": false],
     act: [String: Any] = ["readOnlyHint": false, "destructiveHint": false, "openWorldHint": false]
 let settingFields: [String: Any] = [
+    "preset": [
+        "type": "string",
+        "description":
+            "Name of one of the user's saved presets, as listed by camera_status. Applied first, before any other setting given here.",
+    ],
     "film_simulation": ["type": "string", "description": "For example Classic Neg., Classic Chrome, Provia, Acros, Reala Ace"],
     "white_balance": ["type": "string", "description": "For example Auto, Daylight, Shade, Incandescent"],
     "iso": ["type": "string", "description": "For example 400, or Auto ≤6400"],
@@ -120,7 +125,7 @@ while let line = readLine() {
             "result": [
                 "protocolVersion": known.contains(wanted) ? wanted : "2025-06-18",
                 "capabilities": ["tools": [:] as [String: Any]],
-                "serverInfo": ["name": "camera-control", "title": "Camera Control", "version": "0.2"],
+                "serverInfo": ["name": "camera-control", "title": "Camera Control", "version": "0.4"],
                 "instructions":
                     "Controls the user's Fujifilm camera through the Camera Control app on this Mac. Start with camera_status. Take photos only when the user asks for one.",
             ] as [String: Any],
