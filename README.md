@@ -11,7 +11,7 @@
 ![Tested on the X100VI only](https://img.shields.io/badge/tested%20on-X100VI%20only-orange)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[Download](https://github.com/kelashry/fujifilm-mac-camera-control/releases) · [Get started](#get-started) · [Use it with Claude](#use-it-with-claude) · [What has been tested](#what-has-been-tested)
+[Download](https://github.com/kelashry/fujifilm-mac-camera-control/releases) · [Get started](#get-started) · [Use it with Claude](#use-it-with-claude) · [What has been tested](#what-has-been-tested) · [Other cameras](#other-cameras-that-might-work)
 
 <img src="docs/live-view.png" width="820" alt="The live view, with a green square showing where the photo is in focus. The picture comes from the built-in simulated camera.">
 
@@ -20,7 +20,7 @@
 Fujifilm's wireless remote app runs on phones and tablets. This is a native remote for the Mac: a large live picture, the main settings around it, and a shutter that can wait until the right thing is in focus.
 
 > [!IMPORTANT]
-> **This app has only been tested on the Fujifilm X100VI** (firmware 1.31). Other Fujifilm cameras may use a similar connection, but none has been tried. This is an early version and an unofficial project, not made or endorsed by Fujifilm.
+> **This app has only been tested on the Fujifilm X100VI** (firmware 1.31). [Some other Fujifilm cameras might work](#other-cameras-that-might-work), but none has been tried. This is an early version and an unofficial project, not made or endorsed by Fujifilm.
 
 > [!WARNING]
 > **Use at your own risk.** This app controls your camera through a connection Fujifilm doesn't document. It comes with no warranty, and the authors aren't liable for any damage, lost photos or other problems. Back up photos you care about before using it.
@@ -132,6 +132,22 @@ On a real X100VI, firmware 1.31, in December 2026:
 | Changing mode while connected | Not yet | ✅ |
 | Bluetooth shutter | Not yet | – |
 | Claude | Not yet | ✅ |
+
+## Other cameras that might work
+
+**None of these has been tested with this app.** The list is an educated guess, not a promise.
+
+The app needs the Bluetooth pairing method Fujifilm introduced around July 2025. All the cameras below are on [Fujifilm's list for its own phone app](https://www.fujifilm-x.com/global/support/compatibility/software/xapp/), so they have wireless control of some kind. What differs is the pairing.
+
+| Chance | Cameras | Why |
+| --- | --- | --- |
+| **Might work** | X-T5, X-T50, X-H2, X-H2S, X-S20, X-M5, X-E5, GFX100S II, GFX100RF | Reported to use the newer pairing, once their firmware is up to date |
+| **Unknown** | X-T6, X-T30 III, GFX100 II | Recent models, but we haven't confirmed how they pair |
+| **Probably not yet** | X-T3, X-T4, X-T30, X-T30 II, X-S10, X-E4, X-Pro3, X100V, GFX 50R, GFX50S II, GFX100, GFX100S | Older models that probably use the earlier pairing, which this app doesn't support |
+
+Even where pairing works, live view, settings or downloads may behave differently. Update your camera's firmware first. If it uses the older pairing, the app tells you so.
+
+The pairing details come from [reports to the furble project](https://github.com/gkoh/furble/issues/208).
 
 If you try another camera, please [open an issue](https://github.com/kelashry/fujifilm-mac-camera-control/issues) and say what worked. **Help → Show Log in Finder** has the details.
 
