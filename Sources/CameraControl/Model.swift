@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 final class Model: ObservableObject {
     enum Phase: Equatable {
-        case start, searching, working(String), joinByHand(name: String), live, bluetooth
+        case start, searching, working(String), joinByHand(name: String), live, photos, bluetooth
     }
     /// Who chooses where to focus. Spot and Face take the photo only once the camera confirms focus.
     enum FocusWay: String, CaseIterable { case auto, spot, face }
@@ -14,6 +14,7 @@ final class Model: ObservableObject {
     @Published var phase: Phase = .start
     @Published var stage = 0  // 0 Bluetooth, 1 Wi-Fi, 2 live view
     @Published var wantsLiveView = true
+    @Published var wantsPhotos = false
     @Published var cameras: [FoundCamera] = []
     @Published var cameraName = ""
     @Published var isSimulated = false
@@ -27,6 +28,11 @@ final class Model: ObservableObject {
     @Published var reviewing: Int?
     @Published var busy = false
     private(set) var latestJPEG: Data?
+    /// Clicks of a dial that the camera hasn't followed yet.
+    @Published private(set) var turning: [Prop: Int] = [:]
+    let album = Album()
+    private var takenNow = 0  // since the photos were last opened
+    private var voiceWaits = false
 
     // Focus
     @Published var focusWay: FocusWay = .auto { didSet { if focusWay != oldValue { focusWayChanged() } } }
@@ -37,6 +43,8 @@ final class Model: ObservableObject {
     private var spotSettling: Task<Void, Never>?
 
     // Overlays
+    /// The picture fills the window, with only the shutter button on it.
+    @Published var enlarged = false
     @Published var histogram: [Double] = []
     @Published var showGrid = UserDefaults.standard.bool(forKey: "grid") {
         didSet { UserDefaults.standard.set(showGrid, forKey: "grid") }
@@ -85,7 +93,7 @@ final class Model: ObservableObject {
         problem = error.localizedDescription
         problemClears?.cancel()
         problemClears = Task {
-            try? await Task.sleep(for: .seconds(8)); if !Task.isCancelled, phase == .live || phase == .bluetooth { problem = nil }
+            try? await Task.sleep(for: .seconds(8)); if !Task.isCancelled, phase != .start { problem = nil }
         }
     }
 
@@ -98,16 +106,16 @@ final class Model: ObservableObject {
         }
     }
 
-    func connect(_ id: UUID, name: String, liveView: Bool) {
-        Task { try? await connectAndWait(id, name: name, liveView: liveView) }
+    func connect(_ id: UUID, name: String, liveView: Bool, photos: Bool = false) {
+        Task { try? await connectAndWait(id, name: name, liveView: liveView, photos: photos) }
     }
 
     /// Returns once connected. Any failure is also shown in the window.
-    func connectAndWait(_ id: UUID, name: String, liveView: Bool) async throws {
+    func connectAndWait(_ id: UUID, name: String, liveView: Bool, photos: Bool = false) async throws {
         await leaving?.value
         attempt += 1
         let mine = attempt
-        problem = nil; stage = 0; wantsLiveView = liveView; phase = .working("Connecting to \(name)")
+        problem = nil; stage = 0; wantsLiveView = liveView; wantsPhotos = photos; phase = .working("Connecting to \(name)")
         do {
             try await bluetooth.powerOn()
             if !bluetooth.isReady { try await reach(id, mine) }
@@ -156,7 +164,7 @@ final class Model: ObservableObject {
     func copy(_ text: String) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
 
     func simulate(scene: CGImage? = nil) {
-        attempt += 1
+        attempt += 1; wantsPhotos = false
         let mine = attempt
         problem = nil; stage = 2; phase = .working("Starting the simulated camera")
         Task {
@@ -192,15 +200,17 @@ final class Model: ObservableObject {
             DispatchQueue.main.async { if self?.session === s { self?.values = v; self?.settings = i } }
         }
         s.onLost = { [weak self] error in DispatchQueue.main.async { if self?.session === s { self?.fail(error) } } }
+        let photosOnly = wantsPhotos
         try await onQueue(s) {
-            try s.connect(patience: patience) { text in
+            try s.connect(patience: patience, photos: photosOnly) { text in
                 DispatchQueue.main.async { if self.attempt == mine { self.stage = 2; self.phase = .working(text) } }
             }
         }
         try still(mine)
         cameraName = s.cameraName
         if !isSimulated { UserDefaults.standard.set(cameraName, forKey: "cameraName") }
-        password = ""; phase = .live
+        password = ""
+        if wantsPhotos { album.open(s, justTaken: 0); phase = .photos } else { phase = .live }
     }
 
     private func showFrame(_ image: CGImage, _ jpeg: Data, _ light: [Double]?) {
@@ -247,9 +257,12 @@ final class Model: ObservableObject {
     }
 
     private func leave(message: String?) {
-        attempt += 1
-        let old = session, sim = simulator, wasOnWiFi = onCameraWiFi, camera = networkName, wasLive = phase == .live
+        attempt += 1; turning = [:]; takenNow = 0; voiceWaits = false; enlarged = false
+        album.close()
+        let old = session, sim = simulator, wasOnWiFi = onCameraWiFi, camera = networkName,
+            wasLive = phase == .live || phase == .photos
         session = nil; simulator = nil; onCameraWiFi = false; isSimulated = false; password = ""
+        voice.stop()  // never leave the microphone open with nothing to control
         bluetooth.stopScan(); bluetooth.disconnect()
         frame = nil; latestJPEG = nil; photos = []; reviewing = nil; values = [:]; settings = [:]; busy = false
         spotSettling?.cancel(); spot = nil; forgetFaces(); focusWay = .auto
@@ -295,12 +308,55 @@ final class Model: ObservableObject {
                     }
                 }
             }
+            takenNow += 1
             guard let jpeg = try? await onQueue(s, { try s.lastPhoto() }) else { return nil }
             if session === s, let image = NSImage(data: jpeg) {
                 photos.append(image); if photos.count > 30 { photos.removeFirst() }
             }
             return jpeg
         } catch { if phase == .live || phase == .bluetooth { show(error) }; throw error }
+    }
+
+    // MARK: Photos on the camera
+
+    /// Pauses live view and opens the camera's photos, with the ones just taken already chosen.
+    func openPhotos() {
+        guard phase == .live, !busy, let s = session else { return }
+        let mine = attempt
+        busy = true; problem = nil; reviewing = nil; spotSettling?.cancel()
+        Task {
+            defer { if attempt == mine { busy = false } }
+            do {
+                try await onQueue(s) { try s.showPhotos() }
+                try still(mine)
+                voiceWaits = voice.isOn; voice.stop()
+                spot = nil; forgetFaces(); focusWay = .auto; frame = nil
+                album.open(s, justTaken: takenNow); takenNow = 0
+                phase = .photos
+            } catch {
+                guard attempt == mine else { return }
+                // Still connected, so go back to where we were.
+                do {
+                    try await onQueue(s) { try s.backToLive() }
+                    problem = "The camera wouldn't open its photos from live view. Disconnect, then choose Photos."
+                } catch { if attempt == mine { fail(error) } }
+            }
+        }
+    }
+
+    func closePhotos() {
+        guard phase == .photos, let s = session else { return }
+        let mine = attempt
+        album.close()
+        phase = .working("Opening live view"); stage = 2; wantsPhotos = false
+        Task {
+            do {
+                try await onQueue(s) { try s.backToLive() }
+                try still(mine)
+                phase = .live
+                if voiceWaits { voiceWaits = false; voice.toggle() }
+            } catch { if attempt == mine { fail(error) } }
+        }
     }
 
     // MARK: Focus
@@ -350,12 +406,53 @@ final class Model: ObservableObject {
 
     // MARK: Settings
 
+    /// In aperture priority the camera picks the shutter speed, and so on. It accepts a step then, but nothing moves.
+    func isSetByCamera(_ p: Prop) -> Bool {
+        switch (p, values[Prop.mode.rawValue]) {
+        case (.shutter, 3), (.shutter, 6), (.aperture, 4), (.aperture, 6): return true
+        default: return false
+        }
+    }
+
     private func run(_ work: @escaping (RemoteSession) throws -> Void) {
         guard session != nil else { return }
         problem = nil
         Task { do { try await onSession(work) } catch { if phase == .live { show(error) } } }
     }
-    func step(_ p: Prop, up: Bool) { run { try $0.step(p, up: up) } }
+
+    func scale(_ p: Prop) -> DialScale { DialScale(p, value: values[p.rawValue], choices: settings[p.rawValue]?.choices ?? []) }
+
+    /// Turns a dial. Clicks wait their turn, and the ones that undo each other are never sent.
+    func turn(_ p: Prop, by clicks: Int) {
+        guard phase == .live, clicks != 0, !isSetByCamera(p) else { return }
+        let alreadyMoving = turning[p] != nil
+        turning[p, default: 0] += clicks
+        guard !alreadyMoving else { return }
+        problem = nil
+        let mine = attempt
+        Task {
+            while let left = turning[p], left != 0 {
+                do {
+                    if p == .iso {
+                        let scale = scale(p), choices = settings[p.rawValue]?.choices ?? []
+                        guard let i = scale.index, choices.indices.contains(i + left) else { break }
+                        try await onSession { try $0.set(p, to: choices[i + left]) }
+                        guard attempt == mine else { return }
+                        turning[p, default: 0] -= left
+                    } else {
+                        try await onSession { try $0.step(p, up: left > 0) }
+                        guard attempt == mine else { return }
+                        turning[p, default: 0] -= left > 0 ? 1 : -1
+                    }
+                } catch {
+                    guard attempt == mine else { return }
+                    if phase == .live { show(error) }
+                    break
+                }
+            }
+            turning[p] = nil
+        }
+    }
     func set(_ p: Prop, _ v: UInt32) { run { try $0.set(p, to: v) } }
 
     // MARK: Claude

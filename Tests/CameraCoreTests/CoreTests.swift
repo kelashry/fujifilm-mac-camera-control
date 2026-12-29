@@ -66,7 +66,8 @@ final class CoreTests: XCTestCase {
         let allowed = (0...UInt16.max).filter {
             Gate.allows(Packet(kind: .command, code: $0, transaction: 1, body: Data([0x01, 0xdf, 0, 0])))
         }
-        XCTAssertEqual(Set(allowed), Gate.commands)
+        // Pieces of a photo need a length as well: see testGateLimitsPieces.
+        XCTAssertEqual(Set(allowed), Gate.commands.subtracting([0x101b]))
         for forbidden: UInt16 in [0x100b, 0x100c, 0x100d, 0x100f, 0x900c, 0x900d, 0x901d, 0x9040, 0x9041] {
             XCTAssertFalse(allowed.contains(forbidden))
         }
@@ -146,9 +147,14 @@ final class FaceTests: XCTestCase {
     }
 
     func testDialNeighbours() {
-        XCTAssertEqual(Show.shutterNeighbours(0x8000_0000 | 250_000).faster, "1/320")
-        XCTAssertEqual(Show.shutterNeighbours(0x8000_0000 | 250_000).slower, "1/200")
-        XCTAssertEqual(Show.apertureNeighbours(800).narrower, "ƒ/9")
+        func around(_ d: DialScale) -> [String] { d.index.map { i in (i - 1...i + 1).map { d.labels[$0] } } ?? [] }
+        XCTAssertEqual(around(DialScale(.shutter, value: 0x8000_0000 | 250_000)), ["1/200", "1/250", "1/320"])
+        XCTAssertEqual(around(DialScale(.shutter, value: 1000)), ["1.3″", "1″", "1/1.3"])
+        XCTAssertEqual(around(DialScale(.aperture, value: 800)), ["ƒ/7.1", "ƒ/8", "ƒ/9"])
+        XCTAssertEqual(around(DialScale(.exposureBias, value: 0)), ["−⅓", "0", "+⅓"])
+        XCTAssertEqual(DialScale(.iso, value: 400, choices: [200, 400]).index, 1)
+        XCTAssertNil(DialScale(.shutter, value: 0xffff_ffff).index); XCTAssertNil(DialScale(.aperture, value: 0).index)
+        XCTAssertNil(DialScale(.iso, value: 123, choices: [200, 400]).index)
         XCTAssertEqual(Show.exposure(thirds: -4), "−1⅓")
     }
 }
@@ -195,7 +201,7 @@ final class SessionTests: XCTestCase {
         try s.queue.sync {
             try s.set(.iso, to: 800); XCTAssertEqual(s.values[0xd02a], 800)
             try s.set(.filmSimulation, to: 11); XCTAssertEqual(s.values[0xd001], 11)
-            try s.step(.shutter, up: true); XCTAssertEqual(Show.shutter(s.values[0xd240]!), "1/500")
+            try s.step(.shutter, up: true); XCTAssertEqual(Show.shutter(s.values[0xd240]!), "1/320")
             try s.step(.aperture, up: false); XCTAssertEqual(Show.aperture(s.values[0x5007]!), "ƒ/7.1")
             try s.step(.exposureBias, up: false); XCTAssertEqual(Show.exposure(s.values[0x5010]!), "−⅓")
             try s.focus(x: 0.9, y: 0.1); try s.releaseFocus()
@@ -342,6 +348,101 @@ final class SessionTests: XCTestCase {
         let again = RemoteSession(host: "127.0.0.1", ports: cam.ports, interface: nil, clientName: "Test")
         try again.queue.sync {
             try again.connect(patience: 3) { _ in }; try again.takePhoto(); again.disconnect()
+        }
+    }
+}
+
+final class PhotoTests: XCTestCase {
+    private func setUpAll(photos: Bool) throws -> (SimulatedCamera, RemoteSession, URL) {
+        let cam = SimulatedCamera(); try cam.start()
+        let s = RemoteSession(host: "127.0.0.1", ports: cam.ports, interface: nil, clientName: "Test")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("photos-\(UUID().uuidString)")
+        addTeardownBlock {
+            s.queue.sync { s.disconnect() }; cam.stop(); try? FileManager.default.removeItem(at: folder)
+        }
+        try s.queue.sync { try s.connect(patience: 5, photos: photos) { _ in } }
+        return (cam, s, folder)
+    }
+
+    func testCopiesWholePhotosOnce() throws {
+        let (cam, s, folder) = try setUpAll(photos: true)
+        try s.queue.sync {
+            XCTAssertEqual(s.photoIDs.count, 11)
+            let seen = try XCTUnwrap(try s.glance(at: 1))
+            XCTAssertEqual(seen.photo.name, "DSCF0011.JPG"); XCTAssertNotNil(seen.thumbnail); XCTAssertNil(seen.photo.size)
+            var steps: [Double] = []
+            let first = try s.copy(1, to: PhotoFolder(folder)) { steps.append($0) }
+            XCTAssertTrue(first.isNew); XCTAssertEqual(steps.count, 3); XCTAssertEqual(steps.last, 1)
+            XCTAssertEqual(try Data(contentsOf: first.file), cam.wholeFile(1))
+            // Known again later, even under another name.
+            let renamed = folder.appendingPathComponent("mine.jpg")
+            try FileManager.default.moveItem(at: first.file, to: renamed)
+            let second = try s.copy(1, to: PhotoFolder(folder)) { _ in }
+            XCTAssertFalse(second.isNew); XCTAssertEqual(second.file.lastPathComponent, "mine.jpg")
+        }
+    }
+
+    func testOddPiecesStillFitTogether() throws {
+        let (cam, s, folder) = try setUpAll(photos: true)
+        cam.pieceLimit = 300_001
+        try s.queue.sync {
+            XCTAssertEqual(try Data(contentsOf: s.copy(2, to: PhotoFolder(folder)) { _ in }.file), cam.wholeFile(2))
+        }
+    }
+
+    func testNeverReplacesAFile() throws {
+        let (_, s, folder) = try setUpAll(photos: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let mine = folder.appendingPathComponent("DSCF0011.JPG"); try Data("mine".utf8).write(to: mine)
+        try s.queue.sync {
+            XCTAssertEqual(try s.copy(1, to: PhotoFolder(folder)) { _ in }.file.lastPathComponent, "DSCF0011 2.JPG")
+        }
+        XCTAssertEqual(try Data(contentsOf: mine), Data("mine".utf8))
+    }
+
+    func testStoppingLeavesNothingBehind() throws {
+        let (_, s, folder) = try setUpAll(photos: true)
+        try s.queue.sync {
+            XCTAssertThrowsError(try s.copy(1, to: PhotoFolder(folder)) { _ in s.stopCopying() }) {
+                XCTAssertEqual($0 as? CameraError, .stopped)
+            }
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
+            s.stopCopying(false); XCTAssertTrue(try s.copy(1, to: PhotoFolder(folder)) { _ in }.isNew)
+        }
+    }
+
+    func testFromLiveViewToPhotosAndBack() throws {
+        let (cam, s, folder) = try setUpAll(photos: false)
+        try s.queue.sync {
+            try s.takePhoto(); try s.showPhotos()
+            XCTAssertEqual(s.photoIDs.count, 12)
+            XCTAssertEqual(try s.copy(1, to: PhotoFolder(folder)) { _ in }.file.lastPathComponent, "DSCF0012.JPG")
+            try s.backToLive(); try s.takePhoto()
+        }
+        XCTAssertEqual(cam.photosTaken, 2)
+    }
+
+    func testNamesCannotLeaveTheFolder() {
+        for bad in ["../x.jpg", "/etc/x", ".hidden", "", "a b.jpg", "a\u{0}/b"] { XCTAssertNil(CardPhoto.safe(bad), bad) }
+        XCTAssertEqual(CardPhoto.safe("_DSF0001.JPG"), "_DSF0001.JPG")
+    }
+
+    func testDamagedPhotoDetailsDoNotCrash() {
+        for n in 0..<400 {
+            var g = SystemRandomNumberGenerator()
+            let d = Data((0..<n).map { _ in UInt8.random(in: 0...255, using: &g) })
+            _ = CardPhoto(id: 1, info: d, sized: true); _ = CardPhoto.list(d)
+        }
+    }
+
+    func testGateLimitsPieces() {
+        func piece(_ length: UInt32) -> Packet {
+            var b = Data(); [1, 0, length].forEach { b.u32($0) }
+            return Packet(kind: .command, code: 0x101b, transaction: 1, body: b)
+        }
+        XCTAssertTrue(Gate.allows(piece(1 << 20))); XCTAssertFalse(Gate.allows(piece(1 << 20 + 1)))
+        for code: UInt16 in [0x100b, 0x100c, 0x100d, 0x100f] {
+            XCTAssertFalse(Gate.allows(Packet(kind: .command, code: code, transaction: 1)))
         }
     }
 }

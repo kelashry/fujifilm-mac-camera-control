@@ -43,14 +43,23 @@ enum Snapshot {
         await save("live")
         model.showHistogram = true; model.showGrid = true
         model.focusWay = .spot; model.placeSpot(x: 0.42, y: 0.35)
-        model.set(.filmSimulation, 11); model.step(.shutter, up: true); model.step(.exposureBias, up: true)
+        model.set(.filmSimulation, 11); model.turn(.shutter, by: 3); model.turn(.exposureBias, by: 1); model.turn(.iso, by: 1)
         try? await Task.sleep(for: .seconds(1))
         _ = try? await model.take()
         await save("spot"); await save("spot-small", smallest)
+        model.enlarged = true; await save("enlarged"); model.enlarged = false
         model.focusWay = .face; try? await Task.sleep(for: .seconds(1))
         _ = try? await model.take()
         await save("face")
         model.reviewing = 0; await save("review")
+        model.reviewing = nil
+        let photos = FileManager.default.temporaryDirectory.appendingPathComponent("Camera Control")
+        try? FileManager.default.removeItem(at: photos); model.album.use(folder: photos)
+        model.openPhotos(); try? await Task.sleep(for: .seconds(3)); await save("photos")
+        model.album.copyChosen(); try? await Task.sleep(for: .seconds(2)); await save("photos-saved");
+        await save("photos-small", smallest)
+        model.closePhotos(); try? await Task.sleep(for: .seconds(1)); await save("live-again")
+        try? FileManager.default.removeItem(at: photos)
         model.showGrid = grid; model.showHistogram = histogram
         await model.finish()
     }

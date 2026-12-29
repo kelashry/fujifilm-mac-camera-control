@@ -16,7 +16,8 @@ struct StartScreen: View {
                     .font(.system(size: 14)).foregroundStyle(Color.warning).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(width: 480, alignment: .leading).padding(40).padding(.bottom, 48)
+        .frame(width: model.phase == .start && model.remembered != nil ? 700 : 480, alignment: .leading).padding(40).padding(
+            .bottom, 48)
     }
 
     private func title(_ t: String) -> some View {
@@ -43,10 +44,16 @@ struct StartScreen: View {
                 ) {
                     model.connect(id, name: model.rememberedName, liveView: false)
                 }
+                Choice(
+                    title: "Photos", icon: "square.and.arrow.down",
+                    text: "Copy photos from the camera to this Mac. The internet pauses here too."
+                ) {
+                    model.connect(id, name: model.rememberedName, liveView: true, photos: true)
+                }
             }.fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 18) {
-                link("Pair a different camera") { model.search() }
-                link("Try the simulated camera") { model.simulate() }
+                TextLink("Pair a different camera") { model.search() }
+                TextLink("Try the simulated camera") { model.simulate() }
             }
         } else {
             title("Pair your camera")
@@ -54,14 +61,8 @@ struct StartScreen: View {
                 "On the camera, open MENU, Network/USB setting, Bluetooth/smartphone setting, then Pairing registration. You only do this once."
             )
             BigButton("Find camera", prominent: true) { model.search() }
-            link("Try the simulated camera") { model.simulate() }
+            TextLink("Try the simulated camera") { model.simulate() }
         }
-    }
-
-    private func link(_ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label).font(.system(size: 13)).underline().foregroundStyle(Color.quiet).contentShape(Rectangle())
-        }.buttonStyle(Pressable())
     }
 
     @ViewBuilder private var searching: some View {
@@ -71,7 +72,7 @@ struct StartScreen: View {
         ForEach(model.cameras) { c in
             BigButton("Pair with \(c.name)", prominent: true) { model.connect(c.id, name: c.name, liveView: false) }
         }
-        link("Cancel") { model.disconnect() }
+        TextLink("Cancel") { model.disconnect() }
     }
 
     @ViewBuilder private func working(_ what: String) -> some View {
@@ -80,13 +81,13 @@ struct StartScreen: View {
             VStack(alignment: .leading, spacing: 12) {
                 Stage(name: "Reach the camera over Bluetooth", number: 0, now: model.stage)
                 Stage(name: "Join the camera's Wi-Fi", number: 1, now: model.stage)
-                Stage(name: "Open live view", number: 2, now: model.stage)
+                Stage(name: model.wantsPhotos ? "Open the photos" : "Open live view", number: 2, now: model.stage)
             }
             text("This usually takes under a minute. If the camera asks, press OK on it.")
         } else {
             ProgressView().controlSize(.small)
         }
-        link("Cancel") { model.disconnect() }
+        TextLink("Cancel") { model.disconnect() }
     }
 
     @ViewBuilder private func joinByHand(_ name: String) -> some View {
@@ -99,7 +100,7 @@ struct StartScreen: View {
             BigButton("Copy name") { model.copy(password: false) }
             BigButton("Copy password") { model.copy(password: true) }
         }
-        link("Cancel") { model.disconnect() }
+        TextLink("Cancel") { model.disconnect() }
     }
 }
 

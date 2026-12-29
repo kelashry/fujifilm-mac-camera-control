@@ -63,23 +63,9 @@ public enum Show {
         return f >= 10 ? "ƒ/\(Int(f.rounded()))" : String(format: "ƒ/%.1f", f).replacingOccurrences(of: ".0", with: "")
     }
 
-    /// The values either side on the dial, for showing what the next step will be.
-    public static func shutterNeighbours(_ raw: UInt32) -> (slower: String, faster: String) {
-        guard raw & 0x8000_0000 != 0, raw != 0xffff_ffff else { return ("", "") }
-        let v = Double(raw & 0x0fff_ffff) / 1000
-        let i = nominal.indices.min { abs(log(nominal[$0] / v)) < abs(log(nominal[$1] / v)) }!
-        func name(_ j: Int) -> String { nominal.indices.contains(j) ? shutter(0x8000_0000 | UInt32(nominal[j] * 1000)) : "" }
-        return (name(i + 1), name(i - 1))
-    }
     static let stops: [UInt32] = [
         200, 220, 250, 280, 320, 350, 400, 450, 500, 560, 640, 710, 800, 900, 1000, 1100, 1300, 1400, 1600,
     ]
-    public static func apertureNeighbours(_ raw: UInt32) -> (wider: String, narrower: String) {
-        guard raw != 0, raw & 0xffff != 0xffff else { return ("", "") }
-        let i = stops.indices.min { abs(Int(stops[$0]) - Int(raw & 0xffff)) < abs(Int(stops[$1]) - Int(raw & 0xffff)) }!
-        func name(_ j: Int) -> String { stops.indices.contains(j) ? aperture(stops[j]) : "" }
-        return (name(i - 1), name(i + 1))
-    }
     public static func exposureThirds(_ raw: UInt32) -> Int { Int((Double(Int16(truncatingIfNeeded: raw)) / 1000 * 3).rounded()) }
     public static func exposure(thirds: Int) -> String {
         abs(thirds) > 9 ? "" : exposure(UInt32(UInt16(bitPattern: Int16((Double(thirds) * 1000 / 3).rounded()))))

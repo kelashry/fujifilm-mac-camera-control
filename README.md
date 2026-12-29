@@ -27,7 +27,10 @@ Fujifilm's wireless remote app runs on phones and tablets. This is a native remo
 - **Live view** in a large window, with an optional grid and histogram.
 - **Spot focus:** place a square, and the photo is taken only once the camera confirms that square is in focus.
 - **Face focus:** your Mac finds and follows a face, and the photo is taken only once it's in focus. Click another face to switch.
-- **Settings:** shutter, aperture, exposure compensation, ISO, film simulation, white balance, flash and self-timer.
+- **Metal dials** for shutter, aperture, exposure compensation and ISO. Drag them, slide two fingers over them, or click either side.
+- **Other settings:** film simulation, white balance, flash and self-timer.
+- **Enlarged view:** the picture fills the window, with only a see-through shutter button on it.
+- **Downloads:** copy photos from the camera to a folder you choose.
 - **Voice:** say "take picture". It's off until you turn it on.
 - **Shutter only:** a Bluetooth remote that leaves your Mac's Wi-Fi alone.
 - **Claude:** let Claude check the camera, change settings and take photos when you ask.
@@ -57,6 +60,21 @@ macOS asks for Bluetooth and Location the first time. It needs Location before a
 
 The camera must be set to autofocus. If its own face detection is on, it may prefer a face over your square.
 
+## Enlarged view
+
+Click the arrows in the corner of the picture, or press **F**. Move the pointer to see the way back, or press **Esc**. For full screen, use the window's green button as well.
+
+<img src="docs/enlarged.png" width="820" alt="The enlarged view: the picture fills the window, with a see-through shutter button on the right.">
+
+## Download photos
+
+1. Choose **Photos** on the first screen, or **Download photos** in live view. The photos you've just taken with the app are already selected.
+2. Click any others you want, then choose **Download**.
+
+Photos go to **Pictures → Camera Control**. Use **Change folder** to pick another, and the app remembers it. It never replaces a file, and it skips photos that are already in the folder.
+
+Raw files may not appear: at least one other Fujifilm model doesn't share them over Wi-Fi. For those, use a USB cable or a card reader.
+
 ## Shortcuts
 
 | Key | Action |
@@ -64,6 +82,7 @@ The camera must be set to autofocus. If its own face detection is on, it may pre
 | Space | Take a photo |
 | 1, 2, 3 | Auto, Spot or Face focus |
 | Arrow keys | Move the focus square |
+| F | Enlarge the picture, or go back |
 | G, H | Show or hide the grid or histogram |
 | V | Turn Voice on or off |
 
@@ -89,12 +108,15 @@ On a real X100VI, firmware 1.31, in December 2026:
 | Live view | ✅ | ✅ |
 | Reading settings, battery and shots left | ✅ | ✅ |
 | Click to focus | ✅ | ✅ |
-| Taking photos over Wi-Fi | Not yet | ✅ |
-| Waiting for focus with Spot and Face | Not yet | ✅ |
-| Changing settings | Not yet | ✅ |
+| Taking photos over Wi-Fi, with a preview | ✅ | ✅ |
+| Face focus, waiting for the camera to confirm | ✅ | ✅ |
+| Spot focus, waiting for the camera to confirm | Not yet | ✅ |
+| Voice command | ✅ | – |
+| Changing aperture and exposure compensation | ✅ | ✅ |
+| Changing the other settings | Not yet | ✅ |
+| Downloading photos | Not yet | ✅ |
 | Bluetooth shutter | Not yet | – |
 | Claude | Not yet | ✅ |
-| Voice, with a microphone | Not yet | Not yet |
 
 If you try another camera, please [open an issue](https://github.com/kelashry/fujifilm-mac-camera-control/issues) and say what worked. **Help → Show Log in Finder** has the details.
 
@@ -125,13 +147,14 @@ Run the tests with `swift test`. They use the simulated camera, so you don't nee
 | `Sources/CameraMCP` | The small helper Claude talks to |
 | `Tests` | Automated tests |
 
-GitHub builds and tests every change. Pushing a tag such as `v0.3.0` publishes a release.
+GitHub builds and tests every change. Pushing a tag such as `v0.4.0` publishes a release.
 
 ## Thanks
 
 Fujifilm doesn't document this connection. These open-source projects worked it out, and this app relies on what they learned:
 
 - [libfuji](https://github.com/petabyt/libfuji) (MIT)
+- [Fujilink](https://github.com/cedarcreeks/Fujilink) (MIT), for how photos are copied
 - [furble](https://github.com/gkoh/furble) (MIT)
 - [fuji-cam-wifi-tool](https://github.com/hkr/fuji-cam-wifi-tool)
 - [libgphoto2](https://github.com/gphoto/libgphoto2), for setting names

@@ -24,14 +24,14 @@ public final class SimulatedCamera {
     private var state: [UInt16: UInt32] = [
         0x5005: 4, 0x5007: 800, 0x500a: 0x8001, 0x500c: 0x800a, 0x500e: 1, 0x5010: 0, 0x5012: 0,
         0xd001: 17, 0xd028: 0, 0xd02a: 400, 0xd17c: 0x0302_0404, 0xd209: 0, 0xd21b: 0,
-        0xd229: 1204, 0xd240: 0x8000_0000 | 256_000, 0xd242: 10, 0xdf24: 0x2000c, 0xdf25: 5, 0xdf28: 3, 0xdf2a: 1,
+        0xd229: 1204, 0xd240: 0x8000_0000 | 250_000, 0xd242: 10, 0xdf24: 0x2000c, 0xdf25: 5, 0xdf28: 3, 0xdf2a: 1,
     ]
     /// Shown in place of the drawn scene, for checking face tracking with a real picture.
     public var scene: CGImage?
     private var opened = false, client: UInt32 = 0, remote = false
     public func setManualFocus() { lock.lock(); set(0x500a, 1); lock.unlock() }
     private var eventSocket: Socket?, controlSocket: Socket?
-    private let shutters: [UInt32] = [1, 2, 4, 8, 15, 30, 60, 125, 256, 512, 1024, 2048, 4096]
+    private let shutters: [UInt32] = Show.nominal.reversed().map { UInt32($0 * 1000) }
     private let apertures: [UInt32] = [
         200, 220, 250, 280, 320, 360, 400, 450, 500, 560, 640, 710, 800, 900, 1000, 1100, 1300, 1400, 1600,
     ]
@@ -132,6 +132,11 @@ public final class SimulatedCamera {
                 }
                 changed = []; return (ok, d)
             }
+            if code == 0xd621 {
+                guard client == 20 else { return (0x200a, nil) }
+                var d = Data(); d.u32(UInt32(cardCount)); (0..<cardCount).forEach { d.u32(UInt32($0 + 1)) }
+                return (ok, d)
+            }
             guard let v = state[code] else { return (0x200a, nil) }
             var d = Data(); d.u32(v); return (ok, d)
         case 0x1016:
@@ -140,8 +145,11 @@ public final class SimulatedCamera {
             switch code {
             case 0xdf00: return payload.count == 2 ? (ok, nil) : (0x201b, nil)
             case 0xdf01:
-                guard payload.count == 2, v == 20 || (v == 22 && client == 20) else { return (badValue, nil) }
+                guard payload.count == 2, v == 20 && !remote || (v == 22 && client == 20) else { return (badValue, nil) }
                 client = v; return (ok, nil)
+            case 0xd226, 0xd227:
+                guard client == 20, payload.count == 2 else { return (badValue, nil) }
+                state[code] = v; return (ok, nil)
             case 0xdf28, 0xdf2a: return state[code] == v ? (ok, nil) : (badValue, nil)
             default:
                 guard remote, !locked.contains(code), let width = Self.widths[code] else { return (badValue, nil) }
@@ -163,7 +171,7 @@ public final class SimulatedCamera {
                 guard abs(thirds) <= 9 else { return (badValue, nil) }
                 set(code, UInt32(UInt16(bitPattern: Int16((Double(thirds) * 1000 / 3).rounded()))))
             } else {
-                let list = code == 0x5007 ? apertures : shutters.map { 0x8000_0000 | $0 * 1000 }
+                let list = code == 0x5007 ? apertures : shutters.map { 0x8000_0000 | $0 }
                 let i = (list.firstIndex(of: state[code]!) ?? 0) + (up ? 1 : -1)
                 guard list.indices.contains(i) else { return (badValue, nil) }
                 set(code, list[i])
@@ -186,6 +194,19 @@ public final class SimulatedCamera {
                 try? sock?.write(Packet(kind: .event, code: 0xc001, transaction: 0, body: Data(count: 4)).encoded)
             }
             return (ok, nil)
+        case 0x9050, 0x9053, 0x9054, 0x9055: return client == 20 ? (ok, Data(count: 8)) : (no, nil)
+        case 0x1008:
+            guard client == 20, let id = a.first, (1...cardCount).contains(Int(id)) else { return (0x2009, nil) }
+            described = id
+            return (ok, info(id))
+        case 0x100a:
+            guard client == 20, let id = a.first, described == id else { return (0x2010, nil) }
+            described = nil; return (ok, cardPhoto(id))
+        case 0x101b:
+            guard client == 20, a.count == 3, described == a[0], state[0xd226] == 2 else { return (0x200f, nil) }
+            let file = wholeFile(a[0]), from = Int(a[1])
+            guard from < file.count else { return (badValue, nil) }
+            return (ok, file.subdata(in: from..<min(file.count, from + min(Int(a[2]), pieceLimit))))
         case 0x9022: return photosTaken > 0 ? (ok, picture(photo: true)) : (0x2009, nil)
         default: return (0x2005, nil)
         }
@@ -214,6 +235,39 @@ public final class SimulatedCamera {
         return d
     }
 
+    // MARK: The memory card
+
+    /// How much of a photo it gives at once, whatever is asked for.
+    public var pieceLimit = 1 << 20
+    private var described: UInt32?, card: [Int: Data] = [:]
+    private let photosBefore = 11
+    /// Newest first, with the lowest numbers, as on a real camera.
+    private var cardCount: Int { photosBefore + photosTaken }
+    private func shot(_ id: UInt32) -> Int { cardCount - Int(id) + 1 }
+
+    private func cardPhoto(_ id: UInt32) -> Data {
+        let n = shot(id)
+        if let done = card[n] { return done }
+        let made = picture(photo: true, number: n); card[n] = made
+        return made
+    }
+    /// As long as a real photo is, near enough: zeros after the end of a JPEG do no harm.
+    func wholeFile(_ id: UInt32) -> Data { cardPhoto(id) + Data(count: 2_500_123) }
+
+    private func info(_ id: UInt32) -> Data {
+        var d = Data(); d.u32(0x1000_0001); d.u16(0x3801); d.u16(0)
+        d.u32(state[0xd227] == 1 ? UInt32(wholeFile(id).count) : 1 << 20)
+        d.u16(0x3801); d.u32(0); d.u32(160); d.u32(120); d.u32(720); d.u32(480)
+        while d.count < 52 { d.u8(0) }
+        for text in [
+            String(format: "DSCF%04d.JPG", shot(id)), String(format: "20261229T12%02d00", shot(id)), "", "Orientation:1",
+        ] {
+            let units = text.isEmpty ? [] : Array(text.utf16) + [0]
+            d.u8(UInt8(units.count)); units.forEach { d.u16($0) }
+        }
+        return d
+    }
+
     // MARK: Pictures
 
     private func stream(_ s: Socket) {
@@ -226,12 +280,14 @@ public final class SimulatedCamera {
         }
     }
 
-    private func picture(photo: Bool) -> Data {
-        let w = 720, h = 480, t = Date().timeIntervalSinceReferenceDate
+    private func picture(photo: Bool, number: Int? = nil) -> Data {
+        let w = 720, h = 480, t = number.map { Double($0) * 1.7 } ?? Date().timeIntervalSinceReferenceDate
         let g = CGContext(
             data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-        let light = pow(2, Double(Int16(truncatingIfNeeded: state[0x5010]!)) / 1000 * 0.45)
+        let light =
+            pow(2, Double(Int16(truncatingIfNeeded: state[0x5010]!)) / 1000 * 0.45)
+            * (number.map { 0.75 + 0.5 * abs(sin(Double($0) * 2.3)) } ?? 1)
         func c(_ r: Double, _ gr: Double, _ b: Double) -> CGColor {
             CGColor(red: min(1, r * light), green: min(1, gr * light), blue: min(1, b * light), alpha: 1)
         }
@@ -262,7 +318,7 @@ public final class SimulatedCamera {
         if let scene { g.draw(scene, in: CGRect(x: 0, y: 0, width: w, height: h)) }
         let label = CTLineCreateWithAttributedString(
             NSAttributedString(
-                string: photo ? "SIMULATED PHOTO \(photosTaken)" : "SIMULATED CAMERA",
+                string: photo ? "SIMULATED PHOTO \(number ?? photosTaken)" : "SIMULATED CAMERA",
                 attributes: [
                     NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName(
                         "Helvetica" as CFString, 15, nil),

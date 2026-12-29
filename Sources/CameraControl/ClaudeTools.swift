@@ -53,6 +53,8 @@ extension Model {
                     "\(name): \(text(prop)). Accepts: \(info.choices.map { Show.value(prop, $0) }.joined(separator: ", "))")
             }
             return lines.joined(separator: "\n")
+        case .photos:
+            return "The user is copying photos from \(cameraName). Shooting has to wait until they go back to live view."
         case .bluetooth:
             return
                 "\(cameraName) is connected over Bluetooth. take_photo works and the Mac stays online. Settings, focus choices and previews need photo_session."

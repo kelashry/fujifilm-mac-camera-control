@@ -3,12 +3,14 @@ import SwiftUI
 
 struct RootView: View {
     @ObservedObject var model: Model
+    private var enlarged: Bool { model.phase == .live && model.enlarged }
     var body: some View {
         VStack(spacing: 0) {
-            Header(model: model, voice: model.voice)
+            if !enlarged { Header(model: model, voice: model.voice) }
             Group {
                 switch model.phase {
-                case .live: LiveScreen(model: model)
+                case .live: if enlarged { EnlargedScreen(model: model) } else { LiveScreen(model: model) }
+                case .photos: PhotosScreen(model: model, album: model.album)
                 case .bluetooth: ShutterOnlyScreen(model: model)
                 default: StartScreen(model: model)
                 }
@@ -26,10 +28,11 @@ struct Header: View {
     @ObservedObject var model: Model
     @ObservedObject var voice: Voice
     private var live: Bool { model.phase == .live }
+    private var photos: Bool { model.phase == .photos }
 
     var body: some View {
         HStack(spacing: 14) {
-            if live || model.phase == .bluetooth {
+            if live || photos || model.phase == .bluetooth {
                 Text(model.isSimulated ? "Simulated camera" : model.cameraName).font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(model.isSimulated ? Color.warning : .white).fixedSize()
             }
@@ -40,7 +43,7 @@ struct Header: View {
                 Text("\(model.text(.shotsLeft)) shots left").fixedSize()
             }
             Spacer(minLength: 4)
-            if live || model.phase == .bluetooth {
+            if live || model.phase == .bluetooth || voice.isOn {
                 HeaderSwitch(
                     title: voice.isOn ? "Voice on" : "Voice off", icon: voice.isOn ? "mic.fill" : "mic.slash", on: voice.isOn,
                     help: "When on, say “take picture”. When off, the microphone is closed. (V)"
@@ -58,7 +61,10 @@ struct Header: View {
                     }
                 }
             }
-            if live || model.phase == .bluetooth {
+            if photos {
+                HeaderSwitch(title: "Live view", icon: "viewfinder", on: false, help: "Go to live view") { model.closePhotos() }
+            }
+            if live || photos || model.phase == .bluetooth {
                 Button {
                     model.disconnect()
                 } label: {
@@ -93,7 +99,8 @@ struct Shortcuts: View {
             key("g") { model.showGrid.toggle() }; key("h") { model.showHistogram.toggle() }; key("v") { model.voice.toggle() }
             key(.leftArrow) { arrow(-1, 0) }; key(.rightArrow) { arrow(1, 0) }; key(.upArrow) { arrow(0, -1) };
             key(.downArrow) { arrow(0, 1) }
-            key(.escape) { model.reviewing = nil }
+            key("f") { model.enlarged.toggle() }
+            key(.escape) { if model.reviewing != nil { model.reviewing = nil } else { model.enlarged = false } }
         }.opacity(0).accessibilityHidden(true)
     }
     private func key(_ k: KeyEquivalent, _ action: @escaping () -> Void) -> some View {

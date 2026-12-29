@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "camera-control",
   "display_name": "Camera Control",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Let Claude take photos with your Fujifilm camera through the Camera Control app.",
   "long_description": "Needs the Camera Control app on this Mac, with Claude turned on at the top of its window. Unofficial, and only tested with the Fujifilm X100VI.",
   "icon": "icon.png",

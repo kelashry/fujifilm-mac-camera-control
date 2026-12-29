@@ -2,7 +2,7 @@ import Foundation
 
 public enum CameraError: LocalizedError, Equatable {
     case unreachable, closed, timedOut, refusedConnection, badReply(String), rejected(UInt16), notAllowed, notOnCard,
-        endedByCamera, noFocus, manualFocus, noFace, keptMoving
+        endedByCamera, noFocus, manualFocus, noFace, keptMoving, noChange, cannotSave, badPhoto, stopped
 
     public var errorDescription: String? {
         switch self {
@@ -19,6 +19,10 @@ public enum CameraError: LocalizedError, Equatable {
         case .manualFocus: return "The camera is set to manual focus. Switch it to AF-S to focus from here."
         case .endedByCamera:
             return "The camera ended the connection. It may have gone to sleep, been turned off, or had a button pressed."
+        case .noChange: return "The camera didn't change. Its own dial for this may be set to a fixed value."
+        case .cannotSave: return "Couldn't save to the download folder. Check that it exists and has space, or choose another."
+        case .badPhoto: return "A photo didn't arrive whole, so it wasn't saved. Try it again."
+        case .stopped: return "Copying stopped."
         case .notOnCard: return "No preview came back for that photo."
         }
     }

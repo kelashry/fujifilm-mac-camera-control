@@ -11,6 +11,10 @@ struct CameraControlApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1160, height: 740)
         .commands {
+            CommandGroup(after: .newItem) {
+                Button("Choose Download Folder…") { delegate.model.album.chooseFolder() }
+                Button("Open Download Folder") { delegate.model.album.openFolder() }
+            }
             CommandGroup(replacing: .help) {
                 Button("Show Log in Finder") { NSWorkspace.shared.activateFileViewerSelecting([Log.shared.url]) }
             }

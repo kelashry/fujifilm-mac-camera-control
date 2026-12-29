@@ -22,6 +22,33 @@ struct BigButton: View {
     }
 }
 
+struct SmallButton: View {
+    let label: String, icon: String?, action: () -> Void
+    init(_ label: String, icon: String? = nil, action: @escaping () -> Void) {
+        self.label = label; self.icon = icon; self.action = action
+    }
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let icon { Image(systemName: icon).font(.system(size: 12, weight: .semibold)) }
+                Text(label).font(.system(size: 13, weight: .medium)).fixedSize()
+            }
+            .foregroundStyle(.white).padding(.horizontal, 12).frame(height: 30)
+            .background(Color.raised, in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
+        }.buttonStyle(Pressable())
+    }
+}
+
+struct TextLink: View {
+    let label: String, action: () -> Void
+    init(_ label: String, action: @escaping () -> Void) { self.label = label; self.action = action }
+    var body: some View {
+        Button(action: action) {
+            Text(label).font(.system(size: 13)).underline().foregroundStyle(Color.quiet).contentShape(Rectangle())
+        }.buttonStyle(Pressable())
+    }
+}
+
 /// Dims while pressed and brightens under the pointer, so every control answers the same way.
 struct Pressable: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }

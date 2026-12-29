@@ -2,7 +2,7 @@ import Foundation
 
 /// The conversation with the camera once the Mac is on its Wi-Fi.
 /// All methods block, so call them from `queue`, never from the main thread.
-public final class RemoteSession {
+public final class RemoteSession: @unchecked Sendable {
     public struct Ports {
         public var control: UInt16, events: UInt16, video: UInt16
         public init(control: UInt16 = 55740, events: UInt16 = 55741, video: UInt16 = 55742) {
@@ -29,6 +29,9 @@ public final class RemoteSession {
     }
     private var transaction: UInt32 = 0
     private var remoteTransaction: UInt32?
+    /// The photos on the card, newest first, once the gallery is open.
+    public private(set) var photoIDs: [UInt32] = []
+    private var wholeFiles: Bool?, _copyingStopped = false
     private let previewReady = DispatchSemaphore(value: 0)
     private var poller: DispatchSourceTimer?
     private let stateLock = NSLock()
@@ -53,7 +56,7 @@ public final class RemoteSession {
         var packets = [Packet(kind: .command, code: order.code, transaction: id, body: body)]
         if let payload = order.payload { packets.append(Packet(kind: .data, code: order.code, transaction: id, body: payload)) }
         guard packets.allSatisfy(Gate.allows) else { throw CameraError.notAllowed }
-        let quiet = order == .read(.events)
+        let quiet = order.isRoutine
         if !quiet { note("→ \(order)") }
         for p in packets { try control.write(p.encoded) }
 
@@ -104,7 +107,8 @@ public final class RemoteSession {
     // MARK: Connecting
 
     /// Opens the control connection, trying until `patience` runs out: the Mac may still be joining.
-    public func connect(patience: TimeInterval, step: @escaping (String) -> Void) throws {
+    /// With `photos`, stops at the camera's gallery instead of going on to live view.
+    public func connect(patience: TimeInterval, photos: Bool = false, step: @escaping (String) -> Void) throws {
         let deadline = Date().addingTimeInterval(patience)
         while control == nil {
             if closing { throw CameraError.closed }
@@ -136,21 +140,30 @@ public final class RemoteSession {
             }
         }
 
-        step("Starting live view")
+        step(photos ? "Opening the photos" : "Starting live view")
         _ = try attempt(.read(.imageViewVersion))
         _ = try attempt(.read(.remoteVersion))
         // Same order as Fujifilm's own app after a Bluetooth handover: gallery first, then remote.
+        try enterGallery()
+        if photos { try openGallery() } else { try startLive() }
+        startPolling()
+    }
+
+    private func enterGallery() throws {
         try write16(.clientState, 20, timeout: 90)
         try readEvents()
-        if let v = try attempt(.read(.photoViewExVersion)), (1...4).contains(v.count) {
-            _ = try attempt(.write(.photoViewExVersion, v))
-        }
+        try agree(on: .photoViewExVersion)
+    }
+
+    /// The camera waits to hear the version it has just given.
+    private func agree(on version: Prop) throws {
+        if let v = try attempt(.read(version)), (1...4).contains(v.count) { _ = try attempt(.write(version, v)) }
+    }
+
+    private func startLive() throws {
         try write16(.cameraState, 6)
         try write16(.clientState, 22, timeout: 90)
-        if let v = try attempt(.read(.remoteExVersion)), (1...4).contains(v.count) {
-            _ = try attempt(.write(.remoteExVersion, v))
-        }
-
+        try agree(on: .remoteExVersion)
         try refreshSettings()
         try send(.startRemote, timeout: 20)
         remoteTransaction = transaction
@@ -159,7 +172,6 @@ public final class RemoteSession {
         video = try openExtra(ports.video)
         listen()
         try readEvents()
-        startPolling()
     }
 
     /// Introduces this Mac. The camera may hold its answer until someone presses OK on it, so this waits
@@ -265,7 +277,12 @@ public final class RemoteSession {
     private func guarded<T>(_ work: () throws -> T) throws -> T {
         do { return try work() } catch let e as CameraError {
             if case .rejected = e { throw e }
-            if [.notAllowed, .notOnCard, .noFocus, .manualFocus, .noFace, .keptMoving].contains(e) { throw e }
+            if [
+                .notAllowed, .notOnCard, .noFocus, .manualFocus, .noFace, .keptMoving, .noChange, .cannotSave, .badPhoto,
+                .stopped,
+            ].contains(e) {
+                throw e
+            }
             lost(e); throw e
         }
     }
@@ -343,15 +360,19 @@ public final class RemoteSession {
     public func focus(x: Double, y: Double) throws { _ = try guarded { try send(.focus(gridPoint(x, y))) } }
     public func releaseFocus() throws { _ = try guarded { try send(.releaseFocus) } }
 
+    /// One click of a dial. The camera can accept a step and still not move, so this checks that it did.
     public func step(_ prop: Prop, up: Bool) throws {
         try guarded {
+            let before = values[prop.rawValue]
             switch prop {
             case .shutter: try send(.stepShutter(up: up))
             case .aperture: try send(.stepAperture(up: up))
             case .exposureBias: try send(.stepExposure(up: up))
             default: throw CameraError.notAllowed
             }
-            try readEvents()
+            let end = Date().addingTimeInterval(0.8)
+            repeat { try readEvents() } while values[prop.rawValue] == before && Date() < end
+            guard values[prop.rawValue] != before else { throw CameraError.noChange }
         }
     }
 
@@ -378,8 +399,109 @@ public final class RemoteSession {
                 throw CameraError.notAllowed
             }
             try send(.write(prop, info.encode(value)))
-            try readEvents()
+            let end = Date().addingTimeInterval(0.8)
+            repeat { try readEvents() } while values[prop.rawValue] != value && Date() < end
         }
+    }
+
+    // MARK: Copying photos
+
+    /// Leaves live view for the camera's gallery. Returns with the photos listed, newest first.
+    public func showPhotos() throws {
+        try guarded {
+            if let id = remoteTransaction { _ = try attempt(.stopRemote(id)); remoteTransaction = nil }
+            [events, video].forEach { $0?.shutdown() }
+            events = nil; video = nil
+            try enterGallery()
+            try openGallery()
+        }
+    }
+
+    public func backToLive() throws {
+        try guarded {
+            try askFor(whole: false)
+            photoIDs = []
+            try startLive()
+        }
+    }
+
+    /// The same steps, in the same order, as Fujifilm's phone app. Some models have no answer to some of them.
+    private func openGallery() throws {
+        wholeFiles = nil
+        try askFor(whole: false)
+        _ = try attempt(.galleryFirstInfo, timeout: 30)
+        _ = try attempt(.galleryFirstThumbnail, timeout: 30)
+        _ = try attempt(.galleryFilters, timeout: 30)
+        _ = try attempt(.read(.galleryState))
+        _ = try attempt(.galleryDates, timeout: 30)
+        _ = try attempt(.read(.filteredCount))
+        try readEvents()
+        var list = try attempt(.read(.filteredPhotos), timeout: 30).flatMap(CardPhoto.list)
+        if list == nil { list = try attempt(.photoList, timeout: 30).flatMap(CardPhoto.list) }
+        if list == nil, let n = values[Prop.photoCount.rawValue], n > 0, n < 100_000 { list = Array(1...n) }
+        photoIDs = list ?? []
+        // Which end is the newest differs between models, so the dates decide.
+        if photoIDs.count > 1, let a = try describe(photoIDs[0], whole: false)?.taken,
+            let b = try describe(photoIDs[photoIDs.count - 1], whole: false)?.taken, a < b
+        {
+            photoIDs.reverse()
+        }
+        note("\(photoIDs.count) photos listed")
+    }
+
+    /// Whole files with their real lengths, or quick answers for looking around.
+    private func askFor(whole: Bool) throws {
+        guard wholeFiles != whole else { return }
+        for (prop, on) in [(Prop.wholePhotos, UInt16(2)), (.realSizes, 1)] {
+            var d = Data(); d.u16(whole ? on : 0)
+            _ = try attempt(.write(prop, d))
+        }
+        wholeFiles = whole
+    }
+
+    private func describe(_ id: UInt32, whole: Bool) throws -> CardPhoto? {
+        try askFor(whole: whole)
+        return try attempt(.photoInfo(id), timeout: 20).flatMap { CardPhoto(id: id, info: $0, sized: whole) }
+    }
+
+    /// What a photo is, and the camera's small picture of it. Asked together: without the first, the second may get no answer.
+    public func glance(at id: UInt32) throws -> (photo: CardPhoto, thumbnail: Data?)? {
+        try guarded {
+            guard let photo = try describe(id, whole: false) else { return nil }
+            return (photo, try attempt(.photoThumbnail(id), timeout: 20).flatMap { LiveFrame.jpeg(in: $0) })
+        }
+    }
+
+    /// Copies one photo into the folder, or finds that it is already there. `stopCopying` ends it early.
+    public func copy(_ id: UInt32, to folder: PhotoFolder, progress: (Double) -> Void) throws -> (file: URL, isNew: Bool) {
+        try guarded {
+            guard let photo = try describe(id, whole: true), let size = photo.size, size > 0 else { throw CameraError.badPhoto }
+            if let file = folder.has(photo) { return (file, false) }
+            let file = try folder.save(photo) { write in
+                var done = 0, empty = 0
+                while done < size {
+                    if copyingStopped { throw CameraError.stopped }
+                    // Pieces start on a multiple of 512: from anywhere else these cameras are many times slower.
+                    let from = empty == 0 ? done / 512 * 512 : done, again = done - from
+                    let piece = try send(
+                        .photoPiece(id, offset: UInt32(from), length: UInt32(min(Order.largestPiece, size - from))), timeout: 30)
+                    guard piece.count > again else { empty += 1; if empty < 3 { continue }; throw CameraError.badPhoto }
+                    empty = 0
+                    try write(piece.dropFirst(again))
+                    done = from + piece.count
+                    progress(min(1, Double(done) / Double(size)))
+                }
+            }
+            note("Copied \(photo.name), \(size) bytes")
+            return (file, true)
+        }
+    }
+
+    /// Safe from any thread, while a copy is running.
+    public func stopCopying(_ stop: Bool = true) { copyingStopped = stop }
+    private var copyingStopped: Bool {
+        get { stateLock.lock(); defer { stateLock.unlock() }; return _copyingStopped }
+        set { stateLock.lock(); _copyingStopped = newValue; stateLock.unlock() }
     }
 
     // MARK: Leaving

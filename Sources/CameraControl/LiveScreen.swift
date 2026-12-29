@@ -12,7 +12,7 @@ struct LiveScreen: View {
                     Dial(model: model, title: "Shutter", prop: .shutter)
                     Dial(model: model, title: "Aperture", prop: .aperture)
                     Dial(model: model, title: "Exposure", prop: .exposureBias)
-                    Picked(model: model, title: "ISO", prop: .iso, large: true)
+                    Dial(model: model, title: "ISO", prop: .iso)
                 }
             }.padding(.horizontal, 14).padding(.bottom, 14)
             side
@@ -28,6 +28,8 @@ struct LiveScreen: View {
                 Picked(model: model, title: "Self-timer", prop: .selfTimer)
             }
             Spacer(minLength: 0)
+            SmallButton("Download photos", icon: "square.and.arrow.down") { model.openPhotos() }.disabled(model.busy)
+                .frame(maxWidth: .infinity).help("Copy photos from the camera to this Mac")
             if let last = model.photos.last {
                 Button {
                     model.reviewing = model.reviewing == nil ? model.photos.count - 1 : nil
@@ -46,18 +48,26 @@ struct LiveScreen: View {
 
 struct Viewfinder: View {
     @ObservedObject var model: Model
+    var bare = false  // nothing over the picture but the focus marks and any problem
     var body: some View {
         if let i = model.reviewing, model.photos.indices.contains(i) {
             Review(model: model, photo: model.photos[i], index: i)
         } else if let frame = model.frame {
             Image(nsImage: frame).resizable().aspectRatio(contentMode: .fit)
-                .overlay { if model.showGrid { Thirds().stroke(.white.opacity(0.4), lineWidth: 1) } }
+                .overlay { if model.showGrid, !bare { Thirds().stroke(.white.opacity(0.4), lineWidth: 1) } }
                 .overlay { marks }
                 .overlay(alignment: .bottomLeading) {
-                    if model.showHistogram, !model.histogram.isEmpty { HistogramView(bars: model.histogram).padding(12) }
+                    if model.showHistogram, !bare, !model.histogram.isEmpty { HistogramView(bars: model.histogram).padding(12) }
                 }
-                .overlay(alignment: .bottom) { Message(model: model, voice: model.voice).padding(12) }
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(alignment: .topTrailing) {
+                    if !bare {
+                        OverlayIcon(icon: "arrow.up.left.and.arrow.down.right", name: "Enlarge the picture", key: "F") {
+                            model.enlarged = true
+                        }.padding(10)
+                    }
+                }
+                .overlay(alignment: .bottom) { Message(model: model, voice: model.voice, onlyProblems: bare).padding(12) }
+                .clipShape(RoundedRectangle(cornerRadius: bare ? 0 : 6))
                 .accessibilityLabel("Live view. Click to choose where to focus.")
         } else {
             VStack(spacing: 12) {
@@ -93,6 +103,64 @@ struct Viewfinder: View {
             in: CGRect(x: r.minX * s.width, y: r.minY * s.height, width: r.width * s.width, height: r.height * s.height))
     }
     private var focusColor: Color { model.focusState == 1 ? .sharp : model.focusState > 1 ? .shutterRed : .white }
+}
+
+/// The whole window is the picture. The way back shows only while the pointer moves; Esc and F work too.
+struct EnlargedScreen: View {
+    @ObservedObject var model: Model
+    @State private var pointerMoved = false
+    @State private var fade: Task<Void, Never>?
+    var body: some View {
+        Viewfinder(model: model, bare: true).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black)
+            .overlay(alignment: .trailing) {
+                if model.reviewing == nil { GlassShutter(busy: model.busy) { model.shoot() }.padding(.trailing, 28) }
+            }
+            .overlay(alignment: .topTrailing) {
+                OverlayIcon(icon: "arrow.down.right.and.arrow.up.left", name: "Show the controls", key: "Esc") {
+                    model.enlarged = false
+                }
+                .padding(14).opacity(pointerMoved ? 1 : 0)
+            }
+            .animation(.easeOut(duration: 0.25), value: pointerMoved)
+            .onContinuousHover { _ in
+                pointerMoved = true; fade?.cancel()
+                fade = Task {
+                    try? await Task.sleep(for: .seconds(2)); if !Task.isCancelled { pointerMoved = false }
+                }
+            }
+    }
+}
+
+/// See-through, so the picture stays visible behind it. The thin dark edges keep it readable on a bright scene.
+private struct GlassShutter: View {
+    let busy: Bool, action: () -> Void
+    @State private var over = false
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle().fill(.white.opacity(over ? 0.30 : 0.16)).padding(9)
+                Circle().strokeBorder(.white.opacity(over ? 0.95 : 0.7), lineWidth: 4).shadow(
+                    color: .black.opacity(0.55), radius: 3)
+                Circle().strokeBorder(.black.opacity(0.25), lineWidth: 1)
+                Circle().strokeBorder(.black.opacity(0.18), lineWidth: 1).padding(9)
+                if busy { ProgressView().controlSize(.regular) }
+            }.frame(width: 84, height: 84).contentShape(Circle())
+        }
+        .buttonStyle(Pressable()).disabled(busy).keyboardShortcut(.space, modifiers: []).onHover { over = $0 }
+        .help("Take photo (space bar)").accessibilityLabel("Take photo")
+    }
+}
+
+private struct OverlayIcon: View {
+    let icon: String, name: String, key: String, action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).frame(
+                width: 32, height: 32
+            )
+            .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
+        }.buttonStyle(Pressable()).help("\(name) (\(key))").accessibilityLabel(name)
+    }
 }
 
 private struct Corners: Shape {
@@ -139,6 +207,7 @@ private struct HistogramView: View {
 private struct Message: View {
     @ObservedObject var model: Model
     @ObservedObject var voice: Voice
+    var onlyProblems = false
     var body: some View {
         if let (text, icon, color) = content {
             HStack(spacing: 8) {
@@ -160,7 +229,7 @@ private struct Message: View {
     }
     private var content: (String, String, Color)? {
         if let p = model.problem { return (p, "exclamationmark.triangle.fill", .warning) }
-        if model.busy {
+        if model.busy, !onlyProblems {
             if model.focusWay != .auto, model.focusState != 1 { return ("Focusing", "viewfinder", .white) }
             return ("Taking the photo", "camera.fill", .white)
         }
@@ -257,8 +326,17 @@ struct ShutterButton: View {
     var body: some View {
         Button(action: action) {
             ZStack {
-                Circle().strokeBorder(.white, lineWidth: size * 0.045)
-                Circle().fill(busy ? Color.edge : Color.shutterRed).padding(size * 0.085)
+                // A polished ring around an enamel button, to match the dials
+                Circle().fill(
+                    AngularGradient(
+                        colors: [0.92, 0.52, 0.86, 0.42, 0.80, 0.48, 0.92].map { Color(white: $0) }, center: .center,
+                        angle: .degrees(-60)))
+                Circle().fill(Color(white: 0.05)).padding(size * 0.075)
+                Circle().fill(busy ? Color.edge : Color.shutterRed).padding(size * 0.095)
+                Circle().fill(
+                    LinearGradient(
+                        colors: [.white.opacity(0.28), .clear, .black.opacity(0.28)], startPoint: .top, endPoint: .bottom)
+                ).padding(size * 0.095)
                 if busy { ProgressView().controlSize(.small) }
             }.frame(width: size, height: size).contentShape(Circle())
         }
@@ -266,78 +344,14 @@ struct ShutterButton: View {
     }
 }
 
-/// Shows the value with its neighbours, like the mark on a camera dial. Click a neighbour to move to it.
-struct Dial: View {
-    @ObservedObject var model: Model
-    let title: String, prop: Prop
-    var body: some View {
-        let raw = model.values[prop.rawValue]
-        let (before, after) = raw.map(neighbours) ?? ("", "")
-        VStack(spacing: 3) {
-            Text(title).font(.system(size: 13)).foregroundStyle(Color.quiet)
-            HStack(spacing: 0) {
-                side(before, "chevron.left", up: false)
-                Text(model.text(prop)).font(.system(size: 21, weight: .semibold)).monospacedDigit().lineLimit(1)
-                    .minimumScaleFactor(0.6).frame(maxWidth: .infinity)
-                    .contentTransition(.numericText())
-                side(after, "chevron.right", up: true)
-            }.frame(height: 30)
-        }
-        .padding(.vertical, 8).padding(.horizontal, 4).frame(maxWidth: .infinity).background(
-            Color.panel, in: RoundedRectangle(cornerRadius: 8)
-        )
-        .overlay(alignment: .bottom) {
-            if prop == .exposureBias, let raw { ExposureScale(thirds: Show.exposureThirds(raw)).padding(.horizontal, 14) }
-        }
-    }
-    private func neighbours(_ raw: UInt32) -> (String, String) {
-        switch prop {
-        case .shutter: let n = Show.shutterNeighbours(raw); return (n.slower, n.faster)
-        case .aperture: let n = Show.apertureNeighbours(raw); return (n.wider, n.narrower)
-        default: let t = Show.exposureThirds(raw); return (Show.exposure(thirds: t - 1), Show.exposure(thirds: t + 1))
-        }
-    }
-    private func side(_ text: String, _ icon: String, up: Bool) -> some View {
-        Button {
-            model.step(prop, up: up)
-        } label: {
-            Group {
-                if text.isEmpty {
-                    Image(systemName: icon).font(.system(size: 12, weight: .semibold))
-                } else {
-                    Text(text).font(.system(size: 13)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
-                }
-            }
-            .foregroundStyle(Color.quiet).frame(width: 46, height: 30).contentShape(Rectangle())
-        }.buttonStyle(Pressable()).accessibilityLabel("\(title), \(up ? "next" : "previous") value \(text)")
-    }
-}
-
-private struct ExposureScale: View {
-    let thirds: Int
-    var body: some View {
-        Canvas { c, size in
-            for t in -9...9 {
-                let x = size.width * (Double(t) + 9) / 18, whole = t % 3 == 0
-                c.fill(
-                    Path(CGRect(x: x - 0.5, y: size.height - (whole ? 5 : 3), width: 1, height: whole ? 5 : 3)),
-                    with: .color(.edge))
-            }
-            let x = size.width * (Double(max(-9, min(9, thirds))) + 9) / 18
-            c.fill(Path(CGRect(x: x - 1, y: 0, width: 2, height: size.height)), with: .color(.white))
-        }.frame(height: 7).allowsHitTesting(false).accessibilityHidden(true)
-    }
-}
-
 /// A menu of exactly the choices the camera reported for this setting.
 struct Picked: View {
     @ObservedObject var model: Model
     let title: String, prop: Prop
-    var large = false
     var body: some View {
         let info = model.settings[prop.rawValue]
         let usable = info?.writable == true && info?.choices.isEmpty == false
-        VStack(alignment: large ? .center : .leading, spacing: large ? 3 : 5) {
+        VStack(alignment: .leading, spacing: 5) {
             Text(title).font(.system(size: 13)).foregroundStyle(Color.quiet)
             Menu {
                 ForEach(info?.choices ?? [], id: \.self) { v in
@@ -353,20 +367,18 @@ struct Picked: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Text(model.text(prop)).font(.system(size: large ? 21 : 14, weight: large ? .semibold : .medium))
-                        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                    if !large { Spacer(minLength: 0) }
+                    Text(model.text(prop)).font(.system(size: 14, weight: .medium)).lineLimit(1).minimumScaleFactor(0.6)
+                    Spacer(minLength: 0)
                     if usable {
                         Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.quiet)
                     }
                 }
-                .padding(.horizontal, large ? 0 : 10).frame(maxWidth: .infinity).frame(height: large ? 30 : 34)
-                .background(large ? Color.clear : .raised, in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
+                .padding(.horizontal, 10).frame(maxWidth: .infinity).frame(height: 34)
+                .background(Color.raised, in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
             }
             .menuStyle(.button).buttonStyle(Pressable()).menuIndicator(.hidden).disabled(!usable)
             .accessibilityLabel("\(title), \(model.text(prop))")
         }
-        .padding(.vertical, large ? 8 : 0).frame(maxWidth: .infinity)
-        .background(large ? Color.panel : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .frame(maxWidth: .infinity)
     }
 }
