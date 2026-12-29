@@ -37,18 +37,18 @@ struct StartScreen: View {
                     text: "See the picture, choose the focus and change settings. This Mac's internet pauses while you shoot.",
                     prominent: true
                 ) {
-                    model.connect(id, name: model.rememberedName, liveView: true)
+                    model.connect(id, name: model.rememberedName, mode: .live)
                 }
                 Choice(
                     title: "Shutter only", icon: "button.programmable", text: "Take photos over Bluetooth. This Mac stays online."
                 ) {
-                    model.connect(id, name: model.rememberedName, liveView: false)
+                    model.connect(id, name: model.rememberedName, mode: .shutter)
                 }
                 Choice(
                     title: "Photos", icon: "square.and.arrow.down",
                     text: "Copy photos from the camera to this Mac. The internet pauses here too."
                 ) {
-                    model.connect(id, name: model.rememberedName, liveView: true, photos: true)
+                    model.connect(id, name: model.rememberedName, mode: .photos)
                 }
             }.fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 18) {
@@ -70,22 +70,36 @@ struct StartScreen: View {
         text("Keep the pairing screen open on the camera.")
         if model.cameras.isEmpty { ProgressView().controlSize(.small) }
         ForEach(model.cameras) { c in
-            BigButton("Pair with \(c.name)", prominent: true) { model.connect(c.id, name: c.name, liveView: false) }
+            BigButton("Pair with \(c.name)", prominent: true) { model.connect(c.id, name: c.name, mode: .shutter) }
         }
         TextLink("Cancel") { model.disconnect() }
     }
 
+    private var steps: [(Model.Step, String)] {
+        var s: [(Model.Step, String)] = []
+        if let old = model.leavingMode { s.append((.closing, "Close \(old.title)")) }
+        if !model.isSimulated {
+            s.append((.bluetooth, "Reach the camera over Bluetooth"))
+            if model.mode != .shutter { s.append((.wifi, "Join the camera's Wi-Fi")) }
+        }
+        if model.mode != .shutter { s.append((.opening, "Open \(model.mode.title)")) }
+        return s
+    }
+
     @ViewBuilder private func working(_ what: String) -> some View {
-        title(what)
-        if model.wantsLiveView && !model.isSimulated {
-            VStack(alignment: .leading, spacing: 12) {
-                Stage(name: "Reach the camera over Bluetooth", number: 0, now: model.stage)
-                Stage(name: "Join the camera's Wi-Fi", number: 1, now: model.stage)
-                Stage(name: model.wantsPhotos ? "Open the photos" : "Open live view", number: 2, now: model.stage)
-            }
-            text("This usually takes under a minute. If the camera asks, press OK on it.")
-        } else {
-            ProgressView().controlSize(.small)
+        title(
+            model.leavingMode == nil && !model.isSimulated
+                ? "Connecting to \(model.rememberedName)" : "Opening \(model.mode.title)")
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(steps, id: \.0) { step, name in Stage(name: name, detail: what, step: step, now: model.step) }
+        }
+        TimelineView(.periodic(from: model.workingSince, by: 1)) { t in
+            let seconds = max(0, Int(t.date.timeIntervalSince(model.workingSince)))
+            text(
+                seconds < 45
+                    ? "Usually about half a minute. \(seconds) s so far."
+                    : "\(seconds) s so far, longer than usual. Check that the camera is on, and press OK on it if it asks."
+            ).monospacedDigit()
         }
         TextLink("Cancel") { model.disconnect() }
     }
@@ -125,20 +139,23 @@ private struct Choice: View {
 }
 
 private struct Stage: View {
-    let name: String, number: Int, now: Int
+    let name: String, detail: String, step: Model.Step, now: Model.Step
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .top, spacing: 10) {
             Group {
-                if number < now {
+                if step.rawValue < now.rawValue {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.sharp)
-                } else if number == now {
+                } else if step == now {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: "circle").foregroundStyle(Color.edge)
                 }
             }.frame(width: 18, height: 18)
-            Text(name).font(.system(size: 14, weight: number == now ? .medium : .regular)).foregroundStyle(
-                number > now ? Color.quiet : .white)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(.system(size: 14, weight: step == now ? .medium : .regular))
+                    .foregroundStyle(step.rawValue > now.rawValue ? Color.quiet : .white)
+                if step == now, !detail.isEmpty { Text(detail).font(.system(size: 13)).foregroundStyle(Color.quiet) }
+            }
         }.accessibilityElement(children: .combine)
     }
 }
@@ -152,9 +169,6 @@ struct ShutterOnlyScreen: View {
             if let what = model.claudeTask { Text("Claude: \(what)").font(.system(size: 14, weight: .medium)) }
             if let p = model.problem { Text(p).font(.system(size: 14)).foregroundStyle(Color.warning) }
             VoiceProblem(voice: model.voice)
-            if let id = model.remembered {
-                BigButton("Open live view") { model.connect(id, name: model.cameraName, liveView: true) }
-            }
         }.padding(40).padding(.bottom, 48)
     }
 }

@@ -28,19 +28,14 @@ struct Header: View {
     @ObservedObject var model: Model
     @ObservedObject var voice: Voice
     private var live: Bool { model.phase == .live }
-    private var photos: Bool { model.phase == .photos }
 
     var body: some View {
         HStack(spacing: 14) {
-            if live || photos || model.phase == .bluetooth {
-                Text(model.isSimulated ? "Simulated camera" : model.cameraName).font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(model.isSimulated ? Color.warning : .white).fixedSize()
-            }
-            if live {
-                HStack(spacing: 5) {
-                    Image(systemName: battery); Text(model.text(.battery))
-                }.accessibilityElement(children: .combine).accessibilityLabel("Battery \(model.text(.battery))").fixedSize()
-                Text("\(model.text(.shotsLeft)) shots left").fixedSize()
+            if model.isConnected {
+                ModeSwitch(model: model, album: model.album)
+                ViewThatFits(in: .horizontal) {
+                    status(shots: true); status(shots: false); batteryLevel; Color.clear.frame(width: 0, height: 0)
+                }
             }
             Spacer(minLength: 4)
             if live || model.phase == .bluetooth || voice.isOn {
@@ -53,18 +48,7 @@ struct Header: View {
                 title: model.claudeOn ? "Claude on" : "Claude off", icon: "sparkle", on: model.claudeOn,
                 help: "Let Claude use the camera"
             ) { model.showClaudeSetup = true }
-            if live {
-                HStack(spacing: 2) {
-                    IconSwitch(icon: "grid", name: "Grid", key: "G", on: model.showGrid) { model.showGrid.toggle() }
-                    IconSwitch(icon: "chart.bar.fill", name: "Histogram", key: "H", on: model.showHistogram) {
-                        model.showHistogram.toggle()
-                    }
-                }
-            }
-            if photos {
-                HeaderSwitch(title: "Live view", icon: "viewfinder", on: false, help: "Go to live view") { model.closePhotos() }
-            }
-            if live || photos || model.phase == .bluetooth {
+            if model.isConnected {
                 Button {
                     model.disconnect()
                 } label: {
@@ -79,6 +63,23 @@ struct Header: View {
         .padding(.leading, 84).padding(.trailing, 14).frame(height: 48)  // room for the window's own buttons
     }
 
+    private func status(shots: Bool) -> some View {
+        HStack(spacing: 14) {
+            Text(model.isSimulated ? "Simulated camera" : model.cameraName).font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(model.isSimulated ? Color.warning : .white).fixedSize()
+            if live {
+                batteryLevel
+                if shots { Text("\(model.text(.shotsLeft)) shots left").fixedSize() }
+            }
+        }
+    }
+
+    private var batteryLevel: some View {
+        HStack(spacing: 5) {
+            if live { Image(systemName: battery); Text(model.text(.battery)) }
+        }.accessibilityElement(children: .combine).accessibilityLabel("Battery \(model.text(.battery))").fixedSize()
+    }
+
     private var battery: String {
         switch model.values[Prop.battery.rawValue] {
         case 4, 11: return "battery.100percent"
@@ -87,6 +88,38 @@ struct Header: View {
         case 2, 7: return "battery.25percent"
         default: return "battery.0percent"
         }
+    }
+}
+
+extension Model.Mode {
+    var title: String { [.live: "Live view", .shutter: "Shutter only", .photos: "Photos"][self]! }
+    var icon: String { [.live: "viewfinder", .shutter: "button.programmable", .photos: "square.and.arrow.down"][self]! }
+}
+
+/// The three ways to use the camera, always in reach once connected.
+private struct ModeSwitch: View {
+    @ObservedObject var model: Model
+    @ObservedObject var album: Album
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(Model.Mode.allCases.enumerated()), id: \.element) { i, mode in
+                let on = model.mode == mode
+                Button {
+                    model.change(to: mode)
+                } label: {
+                    Label(mode.title, systemImage: mode.icon).font(.system(size: 13, weight: .semibold)).fixedSize()
+                        .foregroundStyle(on ? Color.black : .white).padding(.horizontal, 10).frame(height: 26)
+                        .background(on ? Color.white : .clear, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
+                }
+                .buttonStyle(Pressable()).keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
+                .disabled(!on && (!model.canChangeMode || mode == .shutter && model.isSimulated))
+                .help(
+                    mode == .shutter && model.isSimulated
+                        ? "Needs a real camera, over Bluetooth" : "\(mode.title) (⌘\(i + 1)). Changing takes about half a minute."
+                )
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }.padding(2).background(Color.panel, in: RoundedRectangle(cornerRadius: 8))
     }
 }
 

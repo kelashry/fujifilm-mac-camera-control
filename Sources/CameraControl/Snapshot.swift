@@ -25,9 +25,10 @@ enum Snapshot {
             draw(view, name)
         }
         await save("start")
-        model.stage = 1; model.phase = .working("Joining the camera's Wi-Fi"); await save("connecting")
+        model.step = .wifi; model.phase = .working("Joining the camera's Wi-Fi"); await save("connecting")
+        model.leavingMode = .live; model.mode = .photos; await save("switching"); model.leavingMode = nil; model.mode = .shutter
         model.phase = .joinByHand(name: "X100VI-EXAMPLE"); await save("join")
-        model.cameraName = "X100VI"; model.phase = .bluetooth; await save("shutter-only")
+        model.cameraName = "X100VI"; model.phase = .bluetooth; await save("shutter-only"); model.phase = .start
         let sheet = NSHostingView(rootView: ClaudeSheet(model: model)); sheet.frame.size = sheet.fittingSize
         let side = NSWindow(contentRect: sheet.frame, styleMask: [.titled], backing: .buffered, defer: false);
         side.contentView = sheet
@@ -55,10 +56,10 @@ enum Snapshot {
         model.reviewing = nil
         let photos = FileManager.default.temporaryDirectory.appendingPathComponent("Camera Control")
         try? FileManager.default.removeItem(at: photos); model.album.use(folder: photos)
-        model.openPhotos(); try? await Task.sleep(for: .seconds(3)); await save("photos")
+        model.change(to: .photos); await save("changing"); try? await Task.sleep(for: .seconds(3)); await save("photos")
         model.album.copyChosen(); try? await Task.sleep(for: .seconds(2)); await save("photos-saved");
         await save("photos-small", smallest)
-        model.closePhotos(); try? await Task.sleep(for: .seconds(1)); await save("live-again")
+        model.change(to: .live); try? await Task.sleep(for: .seconds(3)); await save("live-again")
         try? FileManager.default.removeItem(at: photos)
         model.showGrid = grid; model.showHistogram = histogram
         await model.finish()

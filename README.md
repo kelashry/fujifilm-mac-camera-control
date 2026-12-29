@@ -44,11 +44,21 @@ You need a Mac with macOS 14 or later.
 2. Open it. macOS will refuse the first time, because the app isn't notarized by Apple. Go to **System Settings → Privacy & Security** and choose **Open Anyway**.
 3. On the camera, open **MENU → Network/USB setting → Bluetooth/smartphone setting → Pairing registration**.
 4. In the app, choose **Find camera**, then your camera. You only pair once.
-5. Choose **Live view** or **Shutter only**.
+5. Choose **Live view**, **Shutter only** or **Photos**.
 
 macOS asks for Bluetooth and Location the first time. It needs Location before any app can see Wi-Fi names, and the app uses it only to find your camera's network.
 
-**Live view uses the camera's own Wi-Fi, so your Mac's internet pauses while it's open.** The app switches back when you disconnect.
+## Three modes
+
+| Mode | What it's for | Your Mac's internet |
+| --- | --- | --- |
+| **Live view** | See the picture, choose the focus, change settings and shoot | Pauses |
+| **Shutter only** | Take photos over Bluetooth | Stays on |
+| **Photos** | Copy photos from the camera to your Mac | Pauses |
+
+Change mode at the top of the window at any time. The app closes one connection and opens the next, which takes about half a minute, and shows each step as it goes.
+
+Live view and Photos use the camera's own Wi-Fi, which is why the internet pauses. The app switches back when you disconnect.
 
 ## Focus
 
@@ -68,7 +78,7 @@ Click the arrows in the corner of the picture, or press **F**. Move the pointer 
 
 ## Download photos
 
-1. Choose **Photos** on the first screen, or **Download photos** in live view. The photos you've just taken with the app are already selected.
+1. Choose **Photos**. The photos you've just taken with the app are already selected.
 2. Click any others you want, then choose **Download**.
 
 Photos go to **Pictures → Camera Control**. Use **Change folder** to pick another, and the app remembers it. It never replaces a file, and it skips photos that are already in the folder.
@@ -82,6 +92,7 @@ Raw files may not appear: at least one other Fujifilm model doesn't share them o
 | Space | Take a photo |
 | 1, 2, 3 | Auto, Spot or Face focus |
 | Arrow keys | Move the focus square |
+| ⌘1, ⌘2, ⌘3 | Live view, Shutter only or Photos |
 | F | Enlarge the picture, or go back |
 | G, H | Show or hide the grid or histogram |
 | V | Turn Voice on or off |
@@ -109,12 +120,13 @@ On a real X100VI, firmware 1.31, in December 2026:
 | Reading settings, battery and shots left | ✅ | ✅ |
 | Click to focus | ✅ | ✅ |
 | Taking photos over Wi-Fi, with a preview | ✅ | ✅ |
-| Face focus, waiting for the camera to confirm | ✅ | ✅ |
-| Spot focus, waiting for the camera to confirm | Not yet | ✅ |
+| Taking a photo only once in focus | ✅ | ✅ |
+| Following a moving face | Not yet | ✅ |
 | Voice command | ✅ | – |
-| Changing aperture and exposure compensation | ✅ | ✅ |
+| Changing aperture, exposure compensation, ISO and flash | ✅ | ✅ |
 | Changing the other settings | Not yet | ✅ |
-| Downloading photos | Not yet | ✅ |
+| Listing and downloading JPEG photos | ✅ | ✅ |
+| Changing mode while connected | Not yet | ✅ |
 | Bluetooth shutter | Not yet | – |
 | Claude | Not yet | ✅ |
 

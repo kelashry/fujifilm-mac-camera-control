@@ -411,14 +411,24 @@ final class PhotoTests: XCTestCase {
         }
     }
 
-    func testFromLiveViewToPhotosAndBack() throws {
-        let (cam, s, folder) = try setUpAll(photos: false)
-        try s.queue.sync {
-            try s.takePhoto(); try s.showPhotos()
-            XCTAssertEqual(s.photoIDs.count, 12)
-            XCTAssertEqual(try s.copy(1, to: PhotoFolder(folder)) { _ in }.file.lastPathComponent, "DSCF0012.JPG")
-            try s.backToLive(); try s.takePhoto()
+    /// Each mode has its own connection, one after another to the same camera.
+    func testLiveViewThenPhotosThenLiveView() throws {
+        let (cam, live, folder) = try setUpAll(photos: false)
+        try live.queue.sync {
+            try live.takePhoto(); live.disconnect()
         }
+        func again(photos: Bool, _ use: (RemoteSession) throws -> Void) throws {
+            let s = RemoteSession(host: "127.0.0.1", ports: cam.ports, interface: nil, clientName: "Test")
+            try s.queue.sync {
+                try s.connect(patience: 5, photos: photos) { _ in }; defer { s.disconnect() }
+                try use(s)
+            }
+        }
+        try again(photos: true) {
+            XCTAssertEqual($0.photoIDs.count, 12)
+            XCTAssertEqual(try $0.copy(1, to: PhotoFolder(folder)) { _ in }.file.lastPathComponent, "DSCF0012.JPG")
+        }
+        try again(photos: false) { try $0.takePhoto() }
         XCTAssertEqual(cam.photosTaken, 2)
     }
 

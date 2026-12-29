@@ -406,38 +406,19 @@ public final class RemoteSession: @unchecked Sendable {
 
     // MARK: Copying photos
 
-    /// Leaves live view for the camera's gallery. Returns with the photos listed, newest first.
-    public func showPhotos() throws {
-        try guarded {
-            if let id = remoteTransaction { _ = try attempt(.stopRemote(id)); remoteTransaction = nil }
-            [events, video].forEach { $0?.shutdown() }
-            events = nil; video = nil
-            try enterGallery()
-            try openGallery()
-        }
-    }
-
-    public func backToLive() throws {
-        try guarded {
-            try askFor(whole: false)
-            photoIDs = []
-            try startLive()
-        }
-    }
-
     /// The same steps, in the same order, as Fujifilm's phone app. Some models have no answer to some of them.
     private func openGallery() throws {
         wholeFiles = nil
         try askFor(whole: false)
-        _ = try attempt(.galleryFirstInfo, timeout: 30)
-        _ = try attempt(.galleryFirstThumbnail, timeout: 30)
-        _ = try attempt(.galleryFilters, timeout: 30)
+        _ = try attempt(.galleryFirstInfo, timeout: 15)
+        _ = try attempt(.galleryFirstThumbnail, timeout: 15)
+        _ = try attempt(.galleryFilters, timeout: 15)
         _ = try attempt(.read(.galleryState))
-        _ = try attempt(.galleryDates, timeout: 30)
+        _ = try attempt(.galleryDates, timeout: 15)
         _ = try attempt(.read(.filteredCount))
         try readEvents()
-        var list = try attempt(.read(.filteredPhotos), timeout: 30).flatMap(CardPhoto.list)
-        if list == nil { list = try attempt(.photoList, timeout: 30).flatMap(CardPhoto.list) }
+        var list = try attempt(.read(.filteredPhotos), timeout: 15).flatMap(CardPhoto.list)
+        if list == nil { list = try attempt(.photoList, timeout: 15).flatMap(CardPhoto.list) }
         if list == nil, let n = values[Prop.photoCount.rawValue], n > 0, n < 100_000 { list = Array(1...n) }
         photoIDs = list ?? []
         // Which end is the newest differs between models, so the dates decide.

@@ -7,14 +7,20 @@ final class Model: ObservableObject {
     enum Phase: Equatable {
         case start, searching, working(String), joinByHand(name: String), live, photos, bluetooth
     }
+    /// Three separate ways to use the camera. Each needs its own connection: once live view has run,
+    /// the X100VI won't open its photos until it is connected to again.
+    enum Mode: CaseIterable { case live, shutter, photos }
+    enum Step: Int { case closing, bluetooth, wifi, opening }
     /// Who chooses where to focus. Spot and Face take the photo only once the camera confirms focus.
     enum FocusWay: String, CaseIterable { case auto, spot, face }
 
     // Connection
     @Published var phase: Phase = .start
-    @Published var stage = 0  // 0 Bluetooth, 1 Wi-Fi, 2 live view
-    @Published var wantsLiveView = true
-    @Published var wantsPhotos = false
+    @Published var mode: Mode = .live
+    /// The mode being left while changing to another, and how far the change has come.
+    @Published var leavingMode: Mode?
+    @Published var step: Step = .bluetooth
+    @Published private(set) var workingSince = Date()
     @Published var cameras: [FoundCamera] = []
     @Published var cameraName = ""
     @Published var isSimulated = false
@@ -106,24 +112,61 @@ final class Model: ObservableObject {
         }
     }
 
-    func connect(_ id: UUID, name: String, liveView: Bool, photos: Bool = false) {
-        Task { try? await connectAndWait(id, name: name, liveView: liveView, photos: photos) }
+    func connect(_ id: UUID, name: String, mode: Mode) {
+        Task { try? await connectAndWait(id, name: name, mode: mode) }
+    }
+
+    var isConnected: Bool { [.live, .photos, .bluetooth].contains(phase) }
+    var canChangeMode: Bool { isConnected && !busy && claudeTask == nil && album.copying == nil }
+
+    func change(to new: Mode) {
+        guard canChangeMode, new != mode else { return }
+        if isSimulated {
+            guard new != .shutter, let cam = simulator else { return }
+            simulator = nil  // so that leaving doesn't switch it off
+            let old = mode
+            leaveForNow(); leavingMode = old
+            simulate(on: cam, mode: new)
+            return
+        }
+        guard let id = remembered else { return }
+        let name = cameraName, old = mode
+        // Bluetooth is what the other two start from, so it stays connected.
+        if old == .shutter { voiceWaits = voice.isOn; voice.stop() } else { leaveForNow(); leavingMode = old }
+        Task { try? await connectAndWait(id, name: name, mode: new, tries: 2) }
+        phase = .working("")
+    }
+
+    /// Ends this connection to start another, remembering what the next one needs.
+    private func leaveForNow() {
+        let taken = takenNow, listening = voice.isOn || voiceWaits
+        leave(message: nil)
+        takenNow = taken; voiceWaits = listening
+    }
+
+    private func arrived(_ now: Phase) {
+        leavingMode = nil; phase = now
+        if now != .photos, voiceWaits { voiceWaits = false; voice.toggle() }
     }
 
     /// Returns once connected. Any failure is also shown in the window.
-    func connectAndWait(_ id: UUID, name: String, liveView: Bool, photos: Bool = false) async throws {
-        await leaving?.value
+    func connectAndWait(_ id: UUID, name: String, mode new: Mode, tries: Int = 1) async throws {
         attempt += 1
         let mine = attempt
-        problem = nil; stage = 0; wantsLiveView = liveView; wantsPhotos = photos; phase = .working("Connecting to \(name)")
+        problem = nil; mode = new; workingSince = Date()
+        step = leavingMode == nil ? .bluetooth : .closing
+        phase = .working(leaving == nil ? "" : "Giving this Mac its own Wi-Fi back")
+        await leaving?.value
+        try still(mine)
+        step = .bluetooth; phase = .working("Looking for \(name)")
         do {
             try await bluetooth.powerOn()
             if !bluetooth.isReady { try await reach(id, mine) }
             try still(mine)
             remembered = id; UserDefaults.standard.set(name, forKey: "cameraName"); cameraName = name
-            guard liveView else { phase = .bluetooth; return }
+            guard new != .shutter else { arrived(.bluetooth); return }
 
-            stage = 1; phase = .working("Allow Location, so the app can find the camera's Wi-Fi by name")
+            step = .wifi; phase = .working("Allow Location, so the app can find the camera's Wi-Fi by name")
             let canSeeNames = await names.allow()
             try still(mine)
             phase = .working("Starting the camera's Wi-Fi")
@@ -135,13 +178,20 @@ final class Model: ObservableObject {
             password = network.password; networkName = network.name
             let joined = canSeeNames ? await WiFi.join(name: network.name, password: network.password) : false
             try still(mine)
-            stage = joined ? 2 : 1
+            if joined { step = .opening }
             phase = joined ? .working("Opening the camera") : .joinByHand(name: network.name)
             try await open(
                 RemoteSession(interface: WiFi.interfaceName, clientName: Hello.clientName), patience: joined ? 40 : 180, mine)
         } catch {
-            if attempt == mine { fail(error) }
-            throw error
+            guard attempt == mine else { throw error }
+            guard tries > 1 else { fail(error); throw error }
+            // Just after a connection ends, the camera can be too busy for the next one.
+            note("Trying once more after: \(error)")
+            leaveForNow(); phase = .working("Trying once more")
+            let again = attempt
+            try? await Task.sleep(for: .seconds(3))
+            try still(again)
+            try await connectAndWait(id, name: name, mode: new, tries: tries - 1)
         }
     }
 
@@ -164,12 +214,19 @@ final class Model: ObservableObject {
     func copy(_ text: String) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
 
     func simulate(scene: CGImage? = nil) {
-        attempt += 1; wantsPhotos = false
+        let cam = SimulatedCamera(); cam.scene = scene
+        do { try cam.start() } catch { fail(error); return }
+        simulate(on: cam, mode: .live)
+    }
+
+    private func simulate(on cam: SimulatedCamera, mode new: Mode) {
+        attempt += 1
         let mine = attempt
-        problem = nil; stage = 2; phase = .working("Starting the simulated camera")
+        problem = nil; mode = new; workingSince = Date(); step = .opening; phase = .working("Starting the simulated camera")
         Task {
+            await leaving?.value
+            guard attempt == mine else { cam.stop(); return }
             do {
-                let cam = SimulatedCamera(); cam.scene = scene; try cam.start()
                 simulator = cam; isSimulated = true
                 try await open(
                     RemoteSession(host: "127.0.0.1", ports: cam.ports, interface: nil, clientName: Hello.clientName), patience: 5,
@@ -200,17 +257,17 @@ final class Model: ObservableObject {
             DispatchQueue.main.async { if self?.session === s { self?.values = v; self?.settings = i } }
         }
         s.onLost = { [weak self] error in DispatchQueue.main.async { if self?.session === s { self?.fail(error) } } }
-        let photosOnly = wantsPhotos
+        let photosOnly = mode == .photos
         try await onQueue(s) {
             try s.connect(patience: patience, photos: photosOnly) { text in
-                DispatchQueue.main.async { if self.attempt == mine { self.stage = 2; self.phase = .working(text) } }
+                DispatchQueue.main.async { if self.attempt == mine { self.step = .opening; self.phase = .working(text) } }
             }
         }
         try still(mine)
         cameraName = s.cameraName
         if !isSimulated { UserDefaults.standard.set(cameraName, forKey: "cameraName") }
         password = ""
-        if wantsPhotos { album.open(s, justTaken: 0); phase = .photos } else { phase = .live }
+        if photosOnly { album.open(s, justTaken: takenNow); takenNow = 0; arrived(.photos) } else { arrived(.live) }
     }
 
     private func showFrame(_ image: CGImage, _ jpeg: Data, _ light: [Double]?) {
@@ -257,7 +314,7 @@ final class Model: ObservableObject {
     }
 
     private func leave(message: String?) {
-        attempt += 1; turning = [:]; takenNow = 0; voiceWaits = false; enlarged = false
+        attempt += 1; turning = [:]; takenNow = 0; voiceWaits = false; enlarged = false; leavingMode = nil
         album.close()
         let old = session, sim = simulator, wasOnWiFi = onCameraWiFi, camera = networkName,
             wasLive = phase == .live || phase == .photos
@@ -294,7 +351,7 @@ final class Model: ObservableObject {
         busy = true; problem = nil; reviewing = nil
         defer { busy = false }
         do {
-            if phase == .bluetooth { try await bluetooth.takePhoto(); return nil }
+            if phase == .bluetooth { try await bluetooth.takePhoto(); takenNow += 1; return nil }
             guard let s = session else { throw CameraError.closed }
             spotSettling?.cancel()
             switch focusWay {
@@ -315,48 +372,6 @@ final class Model: ObservableObject {
             }
             return jpeg
         } catch { if phase == .live || phase == .bluetooth { show(error) }; throw error }
-    }
-
-    // MARK: Photos on the camera
-
-    /// Pauses live view and opens the camera's photos, with the ones just taken already chosen.
-    func openPhotos() {
-        guard phase == .live, !busy, let s = session else { return }
-        let mine = attempt
-        busy = true; problem = nil; reviewing = nil; spotSettling?.cancel()
-        Task {
-            defer { if attempt == mine { busy = false } }
-            do {
-                try await onQueue(s) { try s.showPhotos() }
-                try still(mine)
-                voiceWaits = voice.isOn; voice.stop()
-                spot = nil; forgetFaces(); focusWay = .auto; frame = nil
-                album.open(s, justTaken: takenNow); takenNow = 0
-                phase = .photos
-            } catch {
-                guard attempt == mine else { return }
-                // Still connected, so go back to where we were.
-                do {
-                    try await onQueue(s) { try s.backToLive() }
-                    problem = "The camera wouldn't open its photos from live view. Disconnect, then choose Photos."
-                } catch { if attempt == mine { fail(error) } }
-            }
-        }
-    }
-
-    func closePhotos() {
-        guard phase == .photos, let s = session else { return }
-        let mine = attempt
-        album.close()
-        phase = .working("Opening live view"); stage = 2; wantsPhotos = false
-        Task {
-            do {
-                try await onQueue(s) { try s.backToLive() }
-                try still(mine)
-                phase = .live
-                if voiceWaits { voiceWaits = false; voice.toggle() }
-            } catch { if attempt == mine { fail(error) } }
-        }
     }
 
     // MARK: Focus

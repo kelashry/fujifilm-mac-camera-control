@@ -11,6 +11,10 @@ struct PhotosScreen: View {
             HStack(spacing: 14) {
                 Text(album.ids.count == 1 ? "1 photo on the camera" : "\(album.ids.count) photos on the camera")
                     .font(.system(size: 20, weight: .semibold))
+                if album.looking {
+                    ProgressView().controlSize(.small)
+                    Text("Loading previews").font(.system(size: 13)).foregroundStyle(Color.quiet)
+                }
                 Spacer()
                 SmallButton("Select all") { album.chooseAll() }.disabled(album.ids.isEmpty || album.copying != nil)
                 SmallButton("Clear") { album.chosen = [] }.disabled(album.chosen.isEmpty || album.copying != nil)

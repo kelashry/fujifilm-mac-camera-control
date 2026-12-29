@@ -113,7 +113,7 @@ extension Model {
             guard let id = remembered else {
                 throw Refusal("No camera is paired yet. The user needs to pair one in the app first.")
             }
-            try await connectAndWait(id, name: rememberedName, liveView: false)
+            try await connectAndWait(id, name: rememberedName, mode: .shutter)
         }
         guard phase == .bluetooth else { throw Refusal("The app is still connecting. Try again in a moment.") }
         _ = try await take()
@@ -124,11 +124,14 @@ extension Model {
         guard (1...10).contains(shots.count) else { throw Refusal("Give between 1 and 10 shots.") }
         let wasOpen = phase == .live
         if !wasOpen {
+            guard phase != .photos else {
+                throw Refusal("The user is copying photos. Ask them to choose Live view in the app first.")
+            }
             guard phase == .start || phase == .bluetooth else { throw Refusal("The app is busy connecting.") }
             guard let id = remembered else {
                 throw Refusal("No camera is paired yet. The user needs to pair one in the app first.")
             }
-            try await connectAndWait(id, name: rememberedName, liveView: true)
+            try await connectAndWait(id, name: rememberedName, mode: .live)
         }
         var lines: [String] = [], pictures: [Data] = [], taken = 0
         for (i, shot) in shots.enumerated() {

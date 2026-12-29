@@ -17,10 +17,11 @@ final class Album: ObservableObject {
     @Published private(set) var result: String?
     @Published private(set) var problem: String?
     @Published private(set) var folder: URL
+    @Published private(set) var looking = false
 
     private var session: RemoteSession?
     private var details: [UInt32: CardPhoto] = [:]
-    private var inView: [UInt32] = [], failed: Set<UInt32> = [], looking = false
+    private var inView: [UInt32] = [], failed: Set<UInt32> = []
     private var known: PhotoFolder
 
     static let usualFolder = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]

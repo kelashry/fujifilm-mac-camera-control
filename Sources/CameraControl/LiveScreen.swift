@@ -28,8 +28,6 @@ struct LiveScreen: View {
                 Picked(model: model, title: "Self-timer", prop: .selfTimer)
             }
             Spacer(minLength: 0)
-            SmallButton("Download photos", icon: "square.and.arrow.down") { model.openPhotos() }.disabled(model.busy)
-                .frame(maxWidth: .infinity).help("Copy photos from the camera to this Mac")
             if let last = model.photos.last {
                 Button {
                     model.reviewing = model.reviewing == nil ? model.photos.count - 1 : nil
@@ -303,6 +301,12 @@ struct FocusBar: View {
                     )
                     .background(Color.raised, in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
                 }.buttonStyle(Pressable())
+            }
+            HStack(spacing: 2) {
+                IconSwitch(icon: "grid", name: "Grid", key: "G", on: model.showGrid) { model.showGrid.toggle() }
+                IconSwitch(icon: "chart.bar.fill", name: "Histogram", key: "H", on: model.showHistogram) {
+                    model.showHistogram.toggle()
+                }
             }
         }.frame(height: 36)
     }
