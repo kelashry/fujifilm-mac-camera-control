@@ -1,0 +1,23 @@
+{
+  "manifest_version": "0.3",
+  "name": "camera-control",
+  "display_name": "Camera Control",
+  "version": "0.2.0",
+  "description": "Let Claude take photos with your Fujifilm camera through the Camera Control app.",
+  "long_description": "Needs the Camera Control app on this Mac, with Claude turned on at the top of its window. Unofficial, and only tested with the Fujifilm X100VI.",
+  "icon": "icon.png",
+  "author": { "name": "Camera Control" },
+  "server": {
+    "type": "binary",
+    "entry_point": "server/camera-mcp",
+    "mcp_config": { "command": "${__dirname}/server/camera-mcp", "args": [] }
+  },
+  "tools": [
+    { "name": "camera_status", "description": "Check the connection, battery, shots left and settings" },
+    { "name": "see_live_view", "description": "See what the camera sees now" },
+    { "name": "take_photo", "description": "Take one photo" },
+    { "name": "change_settings", "description": "Change film simulation, white balance, ISO, flash, self-timer or exposure" },
+    { "name": "photo_session", "description": "Open live view, take up to 10 photos, then go back online" }
+  ],
+  "compatibility": { "platforms": ["darwin"] }
+}

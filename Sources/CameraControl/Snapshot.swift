@@ -1,0 +1,57 @@
+import AppKit
+import CameraCore
+import SwiftUI
+
+/// Draws the app's own screens to files, using the simulated camera. For checking the layout:
+/// `CameraControl --snapshot <folder> [picture to use as the scene]`
+@MainActor
+enum Snapshot {
+    nonisolated static let normal = CGSize(width: 1160, height: 740), smallest = CGSize(width: 900, height: 580)
+
+    static func run(into folder: URL, scene: String?) async {
+        let model = Model(), view = NSHostingView(rootView: RootView(model: model))
+        let window = NSWindow(
+            contentRect: .init(origin: .zero, size: normal), styleMask: [.titled, .fullSizeContentView], backing: .buffered,
+            defer: false)
+        window.contentView = view
+        func draw(_ v: NSView, _ name: String) {
+            guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(name + ".png"))
+        }
+        func save(_ name: String, _ size: CGSize = normal) async {
+            window.setContentSize(size)
+            try? await Task.sleep(for: .milliseconds(400))
+            draw(view, name)
+        }
+        await save("start")
+        model.stage = 1; model.phase = .working("Joining the camera's Wi-Fi"); await save("connecting")
+        model.phase = .joinByHand(name: "X100VI-EXAMPLE"); await save("join")
+        model.cameraName = "X100VI"; model.phase = .bluetooth; await save("shutter-only")
+        let sheet = NSHostingView(rootView: ClaudeSheet(model: model)); sheet.frame.size = sheet.fittingSize
+        let side = NSWindow(contentRect: sheet.frame, styleMask: [.titled], backing: .buffered, defer: false);
+        side.contentView = sheet
+        try? await Task.sleep(for: .milliseconds(300)); draw(sheet, "claude")
+
+        let picture = scene.flatMap { CGImageSourceCreateWithURL(URL(fileURLWithPath: $0) as CFURL, nil) }.flatMap {
+            CGImageSourceCreateImageAtIndex($0, 0, nil)
+        }
+        model.simulate(scene: picture)
+        for _ in 0..<50 where model.frame == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        let (grid, histogram) = (model.showGrid, model.showHistogram)
+        model.showGrid = false; model.showHistogram = false
+        await save("live")
+        model.showHistogram = true; model.showGrid = true
+        model.focusWay = .spot; model.placeSpot(x: 0.42, y: 0.35)
+        model.set(.filmSimulation, 11); model.step(.shutter, up: true); model.step(.exposureBias, up: true)
+        try? await Task.sleep(for: .seconds(1))
+        _ = try? await model.take()
+        await save("spot"); await save("spot-small", smallest)
+        model.focusWay = .face; try? await Task.sleep(for: .seconds(1))
+        _ = try? await model.take()
+        await save("face")
+        model.reviewing = 0; await save("review")
+        model.showGrid = grid; model.showHistogram = histogram
+        await model.finish()
+    }
+}

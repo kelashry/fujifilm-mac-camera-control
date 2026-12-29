@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Camera Control</string>
+<key>CFBundleExecutable</key><string>CameraControl</string>
+<key>CFBundleIdentifier</key><string>local.cameracontrol.app</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.2.0</string>
+<key>CFBundleVersion</key><string>2</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSBluetoothAlwaysUsageDescription</key><string>Pairs with your camera, fires its shutter and turns on its Wi-Fi.</string>
+<key>NSLocalNetworkUsageDescription</key><string>Talks to your camera over its own Wi-Fi.</string>
+<key>NSLocationWhenInUseUsageDescription</key><string>macOS needs this before an app can see Wi-Fi names. It's used only to find your camera's network.</string>
+<key>NSLocationUsageDescription</key><string>macOS needs this before an app can see Wi-Fi names. It's used only to find your camera's network.</string>
+<key>NSMicrophoneUsageDescription</key><string>Listens for "take picture" while Voice is on. The sound never leaves this Mac.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Recognises "take picture" on this Mac, without the internet.</string>
+</dict></plist>

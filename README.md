@@ -1,0 +1,141 @@
+<div align="center">
+
+<img src="assets/icon.png" width="128" alt="Camera Control icon: a lens inside green focus corners">
+
+# Fujifilm Mac Camera Control
+
+**See through your Fujifilm camera, choose the focus and take photos, wirelessly from your Mac.**
+
+[![Build](https://github.com/kelashry/fujifilm-mac-camera-control/actions/workflows/build.yml/badge.svg)](https://github.com/kelashry/fujifilm-mac-camera-control/actions/workflows/build.yml)
+![macOS 14 or later](https://img.shields.io/badge/macOS-14%2B-black)
+![Tested on the X100VI only](https://img.shields.io/badge/tested%20on-X100VI%20only-orange)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+[Download](https://github.com/kelashry/fujifilm-mac-camera-control/releases) · [Get started](#get-started) · [Use it with Claude](#use-it-with-claude) · [What has been tested](#what-has-been-tested)
+
+<img src="docs/live-view.png" width="820" alt="The live view, with a green square showing where the photo is in focus. The picture comes from the built-in simulated camera.">
+
+</div>
+
+Fujifilm's wireless remote app runs on phones and tablets. This is a native remote for the Mac: a large live picture, the main settings around it, and a shutter that can wait until the right thing is in focus.
+
+> [!IMPORTANT]
+> **This app has only been tested on the Fujifilm X100VI** (firmware 1.31). Other Fujifilm cameras may use a similar connection, but none has been tried. This is an early version and an unofficial project, not made or endorsed by Fujifilm.
+
+## Features
+
+- **Live view** in a large window, with an optional grid and histogram.
+- **Spot focus:** place a square, and the photo is taken only once the camera confirms that square is in focus.
+- **Face focus:** your Mac finds and follows a face, and the photo is taken only once it's in focus. Click another face to switch.
+- **Settings:** shutter, aperture, exposure compensation, ISO, film simulation, white balance, flash and self-timer.
+- **Voice:** say "take picture". It's off until you turn it on.
+- **Shutter only:** a Bluetooth remote that leaves your Mac's Wi-Fi alone.
+- **Claude:** let Claude check the camera, change settings and take photos when you ask.
+- **Simulated camera:** try the whole app without a camera.
+
+## Get started
+
+You need a Mac with macOS 14 or later.
+
+1. Download `Camera-Control.zip` from [Releases](https://github.com/kelashry/fujifilm-mac-camera-control/releases), open it, and move **Camera Control** to Applications.
+2. Open it. macOS will refuse the first time, because the app isn't notarized by Apple. Go to **System Settings → Privacy & Security** and choose **Open Anyway**.
+3. On the camera, open **MENU → Network/USB setting → Bluetooth/smartphone setting → Pairing registration**.
+4. In the app, choose **Find camera**, then your camera. You only pair once.
+5. Choose **Live view** or **Shutter only**.
+
+macOS asks for Bluetooth and Location the first time. It needs Location before any app can see Wi-Fi names, and the app uses it only to find your camera's network.
+
+**Live view uses the camera's own Wi-Fi, so your Mac's internet pauses while it's open.** The app switches back when you disconnect.
+
+## Focus
+
+| Choice | What happens when you take a photo |
+| --- | --- |
+| **Auto** | The camera decides, as if you pressed its own shutter button. |
+| **Spot** | The camera focuses on your square. If it can't, no photo is taken and the app says so. |
+| **Face** | The camera focuses on the face being followed. If the face moves, it focuses again before shooting. |
+
+The camera must be set to autofocus. If its own face detection is on, it may prefer a face over your square.
+
+## Shortcuts
+
+| Key | Action |
+| --- | --- |
+| Space | Take a photo |
+| 1, 2, 3 | Auto, Spot or Face focus |
+| Arrow keys | Move the focus square |
+| G, H | Show or hide the grid or histogram |
+| V | Turn Voice on or off |
+
+## Use it with Claude
+
+1. In the app, click **Claude off** at the top, then **Add to Claude**.
+2. The Claude desktop app opens. Choose **Install** there.
+3. Ask for something like *"Take three photos in Classic Neg., each a little brighter."*
+
+For Claude Code, use **Copy Claude Code command** in the same window.
+
+Claude needs the internet, which live view pauses. So for live view, Claude opens the camera, takes up to 10 photos, then goes back online and shows you the previews. It can use the Bluetooth shutter at any time. To keep talking while live view stays open, connect your Mac by Ethernet or to a phone over USB.
+
+The connection is a private file on your Mac that only your user account can open. Nothing listens on the network, and you can turn it off at any time.
+
+## What has been tested
+
+On a real X100VI, firmware 1.31, in December 2026:
+
+| Part | Real X100VI | Simulated camera |
+| --- | :---: | :---: |
+| Pairing and joining its Wi-Fi | ✅ | – |
+| Live view | ✅ | ✅ |
+| Reading settings, battery and shots left | ✅ | ✅ |
+| Click to focus | ✅ | ✅ |
+| Taking photos over Wi-Fi | Not yet | ✅ |
+| Waiting for focus with Spot and Face | Not yet | ✅ |
+| Changing settings | Not yet | ✅ |
+| Bluetooth shutter | Not yet | – |
+| Claude | Not yet | ✅ |
+| Voice, with a microphone | Not yet | Not yet |
+
+If you try another camera, please [open an issue](https://github.com/kelashry/fujifilm-mac-camera-control/issues) and say what worked. **Help → Show Log in Finder** has the details.
+
+## Safety and privacy
+
+- **It can't delete photos, format a card or change firmware.** Those commands don't exist in the app, and a second check refuses anything outside a [short list](Sources/CameraCore/Orders.swift).
+- **Faces and speech are handled on your Mac.** The microphone is closed whenever Voice is off.
+- **There are no accounts, analytics or servers.** Pictures leave your Mac only if you turn on Claude and it asks for one.
+- **Logs stay on your Mac** and never contain the camera's Wi-Fi name or password.
+
+## Build it yourself
+
+You need Xcode 26 or later.
+
+```bash
+git clone https://github.com/kelashry/fujifilm-mac-camera-control.git
+cd fujifilm-mac-camera-control
+./scripts/build.sh
+open "Camera Control.app"
+```
+
+Run the tests with `swift test`. They use the simulated camera, so you don't need a real one.
+
+| Folder | What's in it |
+| --- | --- |
+| `Sources/CameraCore` | The camera connection, focus logic, face following and simulated camera |
+| `Sources/CameraControl` | The Mac app |
+| `Sources/CameraMCP` | The small helper Claude talks to |
+| `Tests` | Automated tests |
+
+GitHub builds and tests every change. Pushing a tag such as `v0.3.0` publishes a release.
+
+## Thanks
+
+Fujifilm doesn't document this connection. These open-source projects worked it out, and this app relies on what they learned:
+
+- [libfuji](https://github.com/petabyt/libfuji) (MIT)
+- [furble](https://github.com/gkoh/furble) (MIT)
+- [fuji-cam-wifi-tool](https://github.com/hkr/fuji-cam-wifi-tool)
+- [libgphoto2](https://github.com/gphoto/libgphoto2), for setting names
+
+## License
+
+[MIT](LICENSE). Fujifilm and X100VI are trademarks of FUJIFILM Corporation. Claude is a trademark of Anthropic.

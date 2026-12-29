@@ -1,0 +1,7 @@
+.build/
+.swiftpm/
+*.app
+*.zip
+*.mcpb
+.DS_Store
+xcuserdata/
